@@ -1,0 +1,169 @@
+name: Android release (signed APK)
+
+# Builds a signed APK for «تعلّم معي» v1.0.0 (versionCode 1), verifies its
+# signature and SHA-256 fingerprint match the release keystore, then creates
+# a GitHub release v1.0.0 with the APK attached (when requested).
+#
+# Secrets required in the repository (set once by the parent/coordinator):
+#   ANDROID_KEYSTORE_BASE64 : base64 of signing/release.keystore
+#   KEYSTORE_PASSWORD       : keystore password (== key password, PKCS12)
+#   KEY_ALIAS               : upload
+#   KEY_PASSWORD            : key password (same value as KEYSTORE_PASSWORD)
+# The keystore and passwords are NEVER committed to the repository.
+
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'إنشاء إصدار GitHub v1.0.0 مرفقاً به الـ APK؟'
+        required: true
+        type: boolean
+        default: true
+      tag:
+        description: 'وسم الإصدار'
+        required: true
+        type: string
+        default: v1.0.0
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'public/**'
+      - 'capacitor.config.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - 'index.html'
+      - '.github/workflows/android-release.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Verify version consistency (1.0.0 / code 1 guard)
+        run: |
+          set -euo pipefail
+          PKG_VERSION=$(grep -m1 '"version"' package.json | sed -E 's/.*"version": *"([^"]+)".*/\1/')
+          GRADLE_VERSION=$(grep -m1 'versionName' android/app/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')
+          GRADLE_CODE=$(grep -m1 'versionCode' android/app/build.gradle | sed -E 's/[^0-9]//g')
+          echo "package.json=$PKG_VERSION build.gradle=$GRADLE_VERSION (code $GRADLE_CODE)"
+          if [ "$PKG_VERSION" != "$GRADLE_VERSION" ]; then echo "MISMATCH: build.gradle versionName ($GRADLE_VERSION) != package.json ($PKG_VERSION)"; exit 1; fi
+          if [ "$GRADLE_CODE" != "1" ]; then echo "MISMATCH: versionCode is $GRADLE_CODE, expected 1"; exit 1; fi
+          WF_VERSIONS=$(grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' .github/workflows/android-release.yml | sort -u)
+          for v in $WF_VERSIONS; do
+            if [ "$v" != "v$PKG_VERSION" ]; then echo "MISMATCH: workflow mentions $v but package.json is v$PKG_VERSION"; exit 1; fi
+          done
+          echo "Version consistency OK: $PKG_VERSION (code $GRADLE_CODE)"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Ensure Android SDK components
+        run: |
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | head -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          ls "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+
+      - name: Install dependencies
+        run: npm ci || npm install --legacy-peer-deps
+
+      - name: Run unit + DOM tests
+        run: npm run test
+
+      - name: Type check
+        run: npm run lint
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Check Android project exists
+        run: |
+          test -d android || { echo "Android project not found."; exit 1; }
+          test -f android/app/build.gradle
+
+      - name: Restore keystore from secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo "ANDROID_KEYSTORE_BASE64 secret is empty; skipping keystore restore."; exit 0; fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/release.keystore
+          cat > android/keystore.properties <<EOF
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          storeFile=release.keystore
+          storePassword=$KEYSTORE_PASSWORD
+          EOF
+          ls -l android/release.keystore android/keystore.properties
+
+      - name: Sync web build into Android
+        run: npx cap sync android
+
+      - name: Build signed release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
+
+      - name: Verify APK signature and SHA-256 fingerprint
+        id: verify
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then echo "Keystore secret is empty; skipping signature verification."; exit 0; fi
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          ls -lh "$APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK"
+          CERT_SHA=$("$APKSIGNER" verify --print-certs "$APK" | grep 'SHA-256 digest' | sed 's/.*SHA-256 digest: //')
+          echo "APK certificate SHA-256: $CERT_SHA"
+          KS_SHA=$(keytool -list -v -keystore android/release.keystore -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep 'SHA256:' | awk '{print $2}')
+          echo "Keystore SHA-256: $KS_SHA"
+          if [ -z "$CERT_SHA" ] || [ -z "$KS_SHA" ]; then
+            echo "Could not read SHA-256 fingerprint from APK or keystore"; exit 1
+          fi
+          CERT_NORM=$(echo "$CERT_SHA" | tr 'a-f' 'A-F' | tr -d ':')
+          KS_NORM=$(echo "$KS_SHA" | tr 'a-f' 'A-F' | tr -d ':')
+          if [ "$CERT_NORM" != "$KS_NORM" ]; then
+            echo "SHA-256 mismatch: APK $CERT_SHA != keystore $KS_SHA"; exit 1
+          fi
+          CERT_FMT=$(echo "$CERT_NORM" | sed 's/\(..\)/\1:/g; s/:$//')
+          echo "SHA-256 fingerprint matches the keystore: $CERT_FMT"
+          echo "sha256=$CERT_FMT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: taallam-maei-v1.0.0-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Create GitHub release v1.0.0
+        if: ${{ inputs.create_release && steps.verify.outputs.sha256 != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ inputs.tag }}" \
+            --title "تعلّم معي ${{ inputs.tag }}" \
+            --notes-file RELEASE_NOTES.md \
+            android/app/build/outputs/apk/release/app-release.apk
