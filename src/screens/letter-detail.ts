@@ -1,0 +1,149 @@
+// S2 — Letter detail + matching game (spec §8 S2, SC2).
+// Flow: listen -> play (3 rounds) -> star -> next letter.
+import { LETTERS } from '../content/letters';
+import type { LetterItem } from '../content/types';
+import { MatchingGame } from '../game/matching';
+import type { AppContext } from '../components/ui';
+import { backButtonHtml, bindBack, bindPlayButton, starBarHtml } from '../components/ui';
+
+export function renderLetterDetail(ctx: AppContext, item: LetterItem): string {
+  const done = ctx.store.hasStar(`letter-${item.id}`);
+  // Age split (spec A2, F7): 3–5 listens, repeats and plays with pictures —
+  // the written word is hidden (nothing that requires reading); 5–7 reads it.
+  const young = ctx.store.getAgeGroup() === '3-5';
+  return `
+    ${starBarHtml(ctx.store)}
+    ${backButtonHtml()}
+    <div class="big-letter">${item.letter}</div>
+    <img class="picture" src="${item.image}" alt="${item.word}" />
+    ${young ? '' : `<div class="big-word">${item.word}</div>`}
+    <div class="stack-col-lg">
+      <button class="btn primary" data-action="play-letter">🔊 استمع للحرف</button>
+      <button class="btn teal" data-action="play-word">🔊 استمع للكلمة</button>
+      <button class="btn" data-action="start-game">🎮 العب لعبة المطابقة</button>
+    </div>
+    <div id="game-area">${done ? '<p class="hint">⭐ أكملت هذا الدرس من قبل — العب مجدداً لتثبيته!</p>' : ''}</div>
+    <div class="mt-16 next-letter-wrap"><button class="btn" data-action="next-letter">الحرف التالي ←</button></div>
+    <div class="footer-space"></div>
+  `;
+}
+
+export function bindLetterDetail(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
+  bindBack(root, ctx.router);
+  bindPlayButton(root, '[data-action="play-letter"]', ctx.audio, ctx.sfx, item.audioLetter);
+  bindPlayButton(root, '[data-action="play-word"]', ctx.audio, ctx.sfx, item.audioWord);
+
+  const nextId = nextLetterId(item.id);
+  root.querySelector('[data-action="next-letter"]')?.addEventListener('click', () => {
+    ctx.sfx.click();
+    if (nextId) ctx.router.navigate(`letter/${nextId}`);
+    else ctx.router.navigate('letters');
+  });
+
+  root.querySelector('[data-action="start-game"]')?.addEventListener('click', () => {
+    ctx.sfx.click();
+    startGame(root, ctx, item);
+  });
+}
+
+export function nextLetterId(id: string): string | null {
+  const idx = LETTERS.findIndex((l) => l.id === id);
+  if (idx < 0 || idx >= LETTERS.length - 1) return null;
+  return LETTERS[idx + 1].id;
+}
+
+function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
+  const distractors = LETTERS.filter((l) => l.id !== item.id);
+  const game = new MatchingGame(item, distractors);
+  const area = root.querySelector<HTMLElement>('#game-area');
+  if (!area) return;
+  // Age split (spec A2, N1): 3–5 plays with pictures only — the written
+  // word is hidden from the question and from every option; the target
+  // picture is shown above the game area, so «the same picture» is the
+  // question. 5–7 reads the word.
+  const young = ctx.store.getAgeGroup() === '3-5';
+
+  // QA-3: rapid taps are a 3-year-old's normal input. One round transition
+  // has exactly one pending timer: a correct tap schedules it, a later
+  // correct tap in the same window is a further round answer (the options
+  // on screen are still the round just answered), and when the game
+  // completes the star + panel are deferred until the transition settles
+  // instead of being awarded synchronously — so a triple-tap can never
+  // award the star instantly, and no stale redraw timer can ever erase
+  // the win panel. Taps after completion is pending are ignored.
+  // Timer ids are DOM numbers here (window.setTimeout); the Node Timeout
+  // overload must not leak in via the test types.
+  let redrawTimer: number | null = null;
+  let completionPending = false;
+
+  const showCompletion = (): void => {
+    redrawTimer = null;
+    const newly = ctx.store.completeLesson(`letter-${item.id}`);
+    // Hide the static "next letter" button while the completion
+    // panel shows its own — no duplicate buttons (F12).
+    const staticNext = root.querySelector<HTMLElement>('.next-letter-wrap');
+    if (staticNext) staticNext.style.display = 'none';
+    area.innerHTML = `
+      <div class="big-star">⭐</div>
+      <h2>أحسنت! أكملت الدرس</h2>
+      <p class="hint">${newly ? 'نجمة جديدة في رصيدك!' : 'نجمة هذا الدرس في رصيدك'}</p>
+      <button class="btn primary" data-action="game-next">الحرف التالي ←</button>
+    `;
+    area.querySelector('[data-action="game-next"]')?.addEventListener('click', () => {
+      ctx.sfx.click();
+      const next = nextLetterId(item.id);
+      if (next) ctx.router.navigate(`letter/${next}`);
+      else ctx.router.navigate('letters');
+    });
+  };
+
+  const drawRound = (): void => {
+    redrawTimer = null;
+    const round = game.currentRound();
+    area.innerHTML = `
+      <h2>${young ? 'أين الصورة نفسها؟' : `أين صورة «${item.word}»؟`}</h2>
+      <p class="hint">الجولة ${game.roundIndex + 1} من 3</p>
+      <div class="game-options">
+        ${round.options.map((o) => `<button class="game-option" data-option="${o.id}"><img src="${o.image}" alt="${o.word}" />${young ? '' : `<span class="opt-word">${o.word}</span>`}</button>`).join('')}
+      </div>
+      <div class="feedback" id="game-feedback"></div>
+    `;
+    area.querySelectorAll<HTMLButtonElement>('[data-option]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (completionPending) return;
+        const picked = btn.dataset.option ?? '';
+        // A wrong tap on a round whose redraw is already on its way is a
+        // tap on stale options — ignore it instead of flashing «try
+        // again» over the «correct!» feedback of the answered round.
+        if (redrawTimer !== null && picked !== item.id) return;
+        const res = game.answer(picked);
+        const feedback = area.querySelector<HTMLElement>('#game-feedback');
+        if (!feedback) return;
+        if (res.correct) {
+          ctx.sfx.success();
+          if (res.gameComplete) {
+            // Cancel the pending round redraw — it must never fire after
+            // the win panel and erase it. The star is awarded when the
+            // transition settles, not synchronously with the tap.
+            if (redrawTimer !== null) {
+              clearTimeout(redrawTimer);
+              redrawTimer = null;
+            }
+            completionPending = true;
+            redrawTimer = window.setTimeout(showCompletion, 700);
+          } else {
+            feedback.textContent = 'صحيح! 👏';
+            feedback.className = 'feedback good';
+            if (redrawTimer === null) {
+              redrawTimer = window.setTimeout(drawRound, 700);
+            }
+          }
+        } else {
+          feedback.textContent = 'حاول مرة أخرى 🙂';
+          feedback.className = 'feedback try';
+        }
+      });
+    });
+  };
+  drawRound();
+}

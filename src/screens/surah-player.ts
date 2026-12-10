@@ -1,0 +1,165 @@
+// S4 player — ayah by ayah (spec §8 S4, SC4).
+// An ayah counts as heard ONLY when its recitation finishes (ended event).
+// Moving on early never marks it (F6). Autoplay (F5) advances and plays
+// the next ayah on end, and stops at the end of the surah.
+// Age split (spec A2, F7): 3–5 hears and repeats only — no verse text is
+// shown; 5–7 reads and follows the current ayah.
+import { SURAHS, SURAH_SOURCE_NOTE } from '../content/surahs';
+import type { SurahItem } from '../content/types';
+import { SurahPlayer } from '../game/surah-player';
+import type { AppContext } from '../components/ui';
+import { backButtonHtml, bindBack, starBarHtml } from '../components/ui';
+
+export function renderSurahPlayer(ctx: AppContext, surah: SurahItem, player: SurahPlayer): string {
+  const ayah = player.currentAyah();
+  const young = ctx.store.getAgeGroup() === '3-5';
+  const ageHint = young ? 'استمع وردّد بعد الشيخ 🎧' : 'اقرأ معي وتتبّع الآية 👆';
+  const dots = surah.ayahs
+    .map((_a, i) => `<span class="dot ${player.isHeard(i) ? 'done' : ''} ${i === player.currentIndex() ? 'now' : ''}"></span>`)
+    .join('');
+  return `
+    ${starBarHtml(ctx.store)}
+    ${backButtonHtml()}
+    <h1>سورة ${surah.name}</h1>
+    <p class="hint">${ageHint}</p>
+    <div class="progress-dots">${dots}</div>
+    ${young ? '' : `<div class="ayah-text">${ayah.text}</div><p class="hint">الآية ${ayah.number} من ${surah.ayahs.length}</p>`}
+    ${young ? `<p class="hint">الآية ${ayah.number} من ${surah.ayahs.length} — استمع جيداً ثم ردّد</p>` : ''}
+    <div class="stack-col">
+      <button class="btn primary" data-action="play">▶ تشغيل الآية</button>
+      <button class="btn" data-action="replay">↻ أعد الآية</button>
+      <button class="btn ${player.isAutoplay() ? 'active' : ''}" data-action="autoplay">${player.isAutoplay() ? '⏸ إيقاف التشغيل التلقائي' : '▶ تشغيل تلقائي'}</button>
+      <div class="row-flex">
+        <button class="btn" data-action="prev">الآية السابقة</button>
+        <button class="btn" data-action="next">الآية التالية</button>
+      </div>
+    </div>
+    <div class="feedback" id="surah-feedback"></div>
+    <div id="surah-complete"></div>
+    <p class="source-note">${SURAH_SOURCE_NOTE}</p>
+    <div class="footer-space"></div>
+  `;
+}
+
+export function bindSurahPlayer(
+  root: HTMLElement,
+  ctx: AppContext,
+  surah: SurahItem,
+  player: SurahPlayer,
+): void {
+  bindBack(root, ctx.router);
+  let playing = false;
+
+  const playBtn = root.querySelector<HTMLButtonElement>('[data-action="play"]');
+  const autoplayBtn = root.querySelector<HTMLButtonElement>('[data-action="autoplay"]');
+
+  const setPlayLabel = (): void => {
+    if (playBtn) playBtn.textContent = playing ? '⏸ إيقاف' : '▶ تشغيل الآية';
+  };
+
+  const setAutoplayLabel = (): void => {
+    if (!autoplayBtn) return;
+    autoplayBtn.textContent = player.isAutoplay() ? '⏸ إيقاف التشغيل التلقائي' : '▶ تشغيل تلقائي';
+    autoplayBtn.classList.toggle('active', player.isAutoplay());
+  };
+
+  const markHeardAndMaybeComplete = (): void => {
+    player.markHeard(player.currentIndex());
+    if (!player.isComplete()) return;
+    const newly = ctx.store.completeLesson(`surah-${surah.number}`);
+    ctx.sfx.success();
+    const area = root.querySelector<HTMLElement>('#surah-complete');
+    if (area) {
+      area.innerHTML = `
+        <div class="big-star">⭐</div>
+        <h2>أحسنت! أكملت سورة ${surah.name}</h2>
+        <p class="hint">${newly ? 'نجمة جديدة في رصيدك!' : 'نجمة هذه السورة في رصيدك'}</p>
+        <div class="stack-col">
+          <button class="btn primary" data-action="replay-surah">↻ أعد السورة</button>
+          <button class="btn" data-action="another">سورة أخرى ←</button>
+        </div>
+      `;
+      area.querySelector('[data-action="another"]')?.addEventListener('click', () => {
+        ctx.sfx.click();
+        ctx.router.navigate('surahs');
+      });
+      area.querySelector('[data-action="replay-surah"]')?.addEventListener('click', () => {
+        ctx.sfx.click();
+        player.reset();
+        ctx.router.navigate(`surah/${surah.number}/1`);
+      });
+    }
+  };
+
+  ctx.audio.onEnded = () => {
+    playing = false;
+    setPlayLabel();
+    // Heard ONLY on a finished play-through (F6) — never on navigation.
+    markHeardAndMaybeComplete();
+    if (player.isAutoplay() && !player.isComplete() && player.next()) {
+      ctx.router.navigate(`surah/${surah.number}/${player.currentIndex() + 1}`);
+    }
+  };
+
+  const playCurrent = async (): Promise<void> => {
+    ctx.sfx.click();
+    const ayah = player.currentAyah();
+    const result = await ctx.audio.play(ayah.audio);
+    const feedback = root.querySelector<HTMLElement>('#surah-feedback');
+    if (result === 'ok') {
+      playing = true;
+      setPlayLabel();
+      if (feedback) feedback.textContent = '';
+    } else {
+      playing = false;
+      setPlayLabel();
+      if (feedback) {
+        feedback.textContent = 'الصوت غير متوفر';
+        feedback.className = 'feedback try';
+      }
+    }
+  };
+
+  // Play/stop toggle (F5): tapping play while an ayah plays stops it.
+  playBtn?.addEventListener('click', () => {
+    if (playing) {
+      ctx.audio.stop();
+      playing = false;
+      setPlayLabel();
+      return;
+    }
+    void playCurrent();
+  });
+  root.querySelector('[data-action="replay"]')?.addEventListener('click', () => void playCurrent());
+
+  autoplayBtn?.addEventListener('click', () => {
+    ctx.sfx.click();
+    player.setAutoplay(!player.isAutoplay());
+    setAutoplayLabel();
+    if (player.isAutoplay() && !playing) void playCurrent();
+  });
+
+  root.querySelector('[data-action="next"]')?.addEventListener('click', () => {
+    ctx.sfx.click();
+    if (player.next()) {
+      player.setPlayOnMount();
+      ctx.router.navigate(`surah/${surah.number}/${player.currentIndex() + 1}`);
+    }
+  });
+
+  root.querySelector('[data-action="prev"]')?.addEventListener('click', () => {
+    ctx.sfx.click();
+    if (player.prev()) {
+      player.setPlayOnMount();
+      ctx.router.navigate(`surah/${surah.number}/${player.currentIndex() + 1}`);
+    }
+  });
+
+  // Autoplay carries across ayah screens, and next/prev play the new ayah
+  // at once (spec §8 S4): start the current ayah on mount when asked.
+  if (player.isAutoplay() || player.consumePlayOnMount()) void playCurrent();
+}
+
+export function findSurah(number: number): SurahItem | undefined {
+  return SURAHS.find((s) => s.number === number);
+}
