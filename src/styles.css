@@ -1,0 +1,587 @@
+/* «تعلّم معي» — one shared stylesheet. RTL, warm, child-first.
+   Touch targets >= 64px. Background #FFF6E5, ink #1F2937.
+   No external fonts, no network: system fonts only. */
+
+:root {
+  --bg: #fff6e5;
+  --ink: #1f2937;
+  --card: #ffffff;
+  --accent: #f59e0b;
+  --accent-dark: #b45309;
+  --teal: #14b8a6;
+  --gold: #facc15;
+  --danger: #dc2626;
+  --muted: #6b7280;
+  --radius: 20px;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif;
+  font-size: 20px;
+  line-height: 1.6;
+}
+
+#app {
+  max-width: 640px;
+  margin: 0 auto;
+  min-height: 100vh;
+  padding: 16px 16px 32px;
+}
+
+h1 {
+  font-size: 34px;
+  margin: 8px 0 4px;
+  text-align: center;
+}
+
+h2 {
+  font-size: 26px;
+  margin: 12px 0;
+  text-align: center;
+}
+
+p {
+  margin: 8px 0;
+}
+
+.hint {
+  text-align: center;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+/* Star bar (top of every screen) */
+.star-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius);
+  padding: 8px 16px;
+  margin-bottom: 16px;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.star-bar .stars {
+  color: var(--accent-dark);
+}
+
+.star-bar .stars .star {
+  color: var(--gold);
+  text-shadow: 0 0 0 var(--ink);
+}
+
+/* Big buttons — min 64px touch target, visible press state */
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 64px;
+  padding: 14px 20px;
+  font-family: inherit;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius);
+  cursor: pointer;
+  box-shadow: 0 4px 0 var(--ink);
+  transition: transform 0.06s ease, box-shadow 0.06s ease, background 0.15s ease;
+}
+
+.btn:active {
+  transform: translateY(3px) scale(0.98);
+  box-shadow: 0 1px 0 var(--ink);
+  background: #ffedd5;
+}
+
+/* Contrast (F8, WCAG AA ≥4.5:1 for text): dark ink text on the bright
+   amber/teal buttons — white on amber was 2.15:1, white on teal 2.49:1.
+   Ink on amber 6.83:1, ink on teal 5.90:1. Pressed states use a darker
+   background with white text (5.02:1 / 5.47:1). */
+.btn.primary {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.btn.primary:active {
+  background: #b45309;
+  color: #fff;
+}
+
+.btn.teal {
+  background: var(--teal);
+  color: var(--ink);
+}
+
+.btn.teal:active {
+  background: #0f766e;
+  color: #fff;
+}
+
+.btn.small {
+  min-height: 56px;
+  font-size: 20px;
+  width: auto;
+  padding: 10px 18px;
+}
+
+.btn.unavailable {  background: #e5e7eb;
+  color: var(--muted);
+  box-shadow: 0 4px 0 #9ca3af;
+}
+
+/* Back button: 64px like every child touch target (F9) — the 56px
+   .btn.small size is for parents-section buttons only. */
+.back-btn {
+  min-height: 64px;
+  min-width: 120px;
+}
+
+/* Parents entry on home: small, in the corner — not a 6th big card (F10). */
+.parents-corner {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* Layout helpers (F14): all layout styling lives here so the CSP can drop
+   style-src 'unsafe-inline' — no inline style attributes remain in src/. */
+.stack-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.stack-col-lg {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.row-flex {
+  display: flex;
+  gap: 12px;
+}
+
+.mt-16 {
+  margin-top: 16px;
+}
+
+.mt-24 {
+  margin-top: 24px;
+}
+
+.center-text {
+  text-align: center;
+}
+
+.btn-sub {
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.time-up-line {
+  text-align: center;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.animal-img {
+  width: 120px;
+}
+
+/* Cards */
+.card-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.big-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 140px;
+  padding: 16px 8px;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 var(--ink);
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--ink);
+  transition: transform 0.06s ease, box-shadow 0.06s ease;
+}
+
+.big-card:active {
+  transform: translateY(3px) scale(0.97);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.big-card .emoji {
+  font-size: 52px;
+  line-height: 1;
+}
+
+.big-card .label {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.big-card .sub {
+  font-size: 17px;
+  color: var(--muted);
+}
+
+.big-card .mini-star {
+  font-size: 26px;
+  color: var(--gold);
+}
+
+/* Letter grid */
+.letter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.letter-tile {
+  position: relative;
+  min-height: 84px;
+  font-size: 44px;
+  font-weight: 800;
+  padding: 8px 0;
+}
+
+.letter-tile .mini-star {
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 6px;
+  font-size: 20px;
+  color: var(--gold);
+}
+
+/* Pictures */
+.picture {
+  display: block;
+  width: min(280px, 70vw);
+  height: auto;
+  margin: 8px auto;
+}
+
+.guide-img {
+  display: block;
+  width: 150px;
+  height: auto;
+  margin: 4px auto;
+  animation: bob 2.4s ease-in-out infinite;
+}
+
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+.big-letter {
+  font-size: 120px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.big-word {
+  font-size: 44px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.ayah-text {
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 2;
+  text-align: center;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius);
+  padding: 20px 16px;
+  margin: 16px 0;
+}
+
+.progress-dots {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.progress-dots .dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #e5e7eb;
+  border: 2px solid var(--ink);
+}
+
+.progress-dots .dot.done {
+  background: var(--gold);
+}
+
+.progress-dots .dot.now {
+  background: var(--teal);
+}
+
+/* Numbers */
+.number-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+  margin: 12px 0;
+}
+
+.number-btn {
+  min-width: 64px;
+  min-height: 64px;
+  font-size: 30px;
+  font-weight: 800;
+  border-radius: 16px;
+}
+
+.number-btn.active {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.count-area {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+  margin: 20px 0;
+  min-height: 120px;
+}
+
+.count-item {
+  width: 84px;
+  height: 84px;
+  padding: 4px;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: 18px;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.count-item img {
+  width: 100%;
+  height: 100%;
+}
+
+.count-item:active {
+  transform: scale(0.92);
+}
+
+.count-item.counted {
+  background: #fef3c7;
+  border-color: var(--accent);
+  transform: scale(0.94);
+  opacity: 0.85;
+}
+
+/* Matching game */
+.game-options {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  margin: 20px 0;
+}
+
+.game-option {
+  width: 30%;
+  max-width: 170px;
+  min-height: 64px;
+  padding: 8px;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.game-option:active {
+  transform: scale(0.94);
+}
+
+.game-option img {
+  width: 100%;
+  height: auto;
+}
+
+.game-option .opt-word {
+  display: block;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.feedback {
+  min-height: 44px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.feedback.good {
+  color: #15803d;
+}
+
+.feedback.try {
+  color: var(--accent-dark);
+}
+
+.big-star {
+  font-size: 110px;
+  text-align: center;
+  line-height: 1.1;
+  animation: pop 0.5s ease;
+}
+
+@keyframes pop {
+  0% { transform: scale(0.3); }
+  70% { transform: scale(1.15); }
+  100% { transform: scale(1); }
+}
+
+/* Colors & animals */
+.color-swatch {
+  width: 100%;
+  height: 110px;
+  border-radius: 14px;
+  border: 3px solid var(--ink);
+}
+
+/* Fixed 8-color swatches (F14): data-driven background as a class, not an
+   inline style, so the CSP needs no 'unsafe-inline'. */
+.swatch-red { background: #e5484d; }
+.swatch-blue { background: #3b82f6; }
+.swatch-yellow { background: #facc15; }
+.swatch-green { background: #22c55e; }
+.swatch-white { background: #ffffff; }
+.swatch-black { background: #1f2937; }
+.swatch-orange { background: #f97316; }
+.swatch-purple { background: #8b5cf6; }
+
+.tab-row {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0;
+}
+
+.tab-row .btn.active {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+/* PIN pad */
+.pin-display {
+  font-size: 44px;
+  letter-spacing: 12px;
+  text-align: center;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius);
+  padding: 10px;
+  margin: 16px 0;
+  min-height: 84px;
+}
+
+.pin-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.pin-key {
+  min-height: 72px;
+  font-size: 32px;
+}
+
+.error-text {
+  color: var(--danger);
+  font-weight: 700;
+  text-align: center;
+  min-height: 32px;
+}
+
+/* Parents */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin: 12px 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.choice-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.choice-row .btn {
+  flex: 1;
+  min-width: 100px;
+}
+
+.choice-row .btn.active {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.stat-big {
+  font-size: 72px;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.source-note {
+  font-size: 16px;
+  color: var(--muted);
+  text-align: center;
+  margin-top: 24px;
+}
+
+.footer-space {
+  height: 16px;
+}
