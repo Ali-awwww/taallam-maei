@@ -1,0 +1,119 @@
+// Hash router. Lesson time counts only on lesson routes (spec §10);
+// navigating away records the elapsed seconds, and a periodic watch
+// (startWatch) records time and locks mid-lesson when the daily limit is
+// reached (spec §8 S8). When the daily limit is reached, lesson routes
+// redirect to the time-up screen (S8).
+// Android back works through WebView history because every route is a hash.
+import type { PlayTimer } from './services/timer';
+
+export type RouteHandler = (params: string[]) => void;
+
+const LESSON_PREFIXES = ['letters', 'letter', 'numbers', 'colors', 'surahs', 'surah'];
+
+export class Router {
+  private routes = new Map<string, RouteHandler>();
+  private currentRoute = '';
+  private enteredAt = 0;
+  private watchId: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    private readonly timer: PlayTimer,
+    private readonly onLocked: () => void,
+  ) {}
+
+  register(prefix: string, handler: RouteHandler): void {
+    this.routes.set(prefix, handler);
+  }
+
+  navigate(hash: string): void {
+    const clean = hash.replace(/^#\/?/, '');
+    if (clean === this.currentRoute) return;
+    this.recordLessonTime();
+    if (this.isLessonRoute(clean) && this.timer.isLocked()) {
+      this.onLocked();
+      return;
+    }
+    window.location.hash = `#/${clean}`;
+  }
+
+  /** Called on hashchange / boot with the raw hash. */
+  handle(rawHash: string): void {
+    const clean = rawHash.replace(/^#\/?/, '');
+    if (clean === this.currentRoute) return;
+    this.recordLessonTime();
+    if (this.isLessonRoute(clean) && this.timer.isLocked()) {
+      this.onLocked();
+      return;
+    }
+    this.enter(clean);
+  }
+
+  back(): void {
+    window.history.back();
+  }
+
+  /** Re-render the current route (e.g. after a settings change). */
+  refresh(): void {
+    if (!this.currentRoute) return;
+    const clean = this.currentRoute;
+    this.currentRoute = '';
+    this.enter(clean);
+  }
+
+  current(): string {
+    return this.currentRoute;
+  }
+
+  /**
+   * Force the current route without rendering (used by the lock path so
+   * lesson time stops counting while S8 is shown — F16).
+   */
+  setCurrent(route: string): void {
+    this.currentRoute = route;
+    this.enteredAt = Date.now();
+  }
+
+  /**
+   * Start the periodic watch: every interval, record the elapsed lesson
+   * seconds and lock mid-lesson when the limit is reached (F3).
+   */
+  startWatch(intervalMs = 15000): void {
+    this.stopWatch();
+    this.watchId = setInterval(() => this.tick(), intervalMs);
+  }
+
+  stopWatch(): void {
+    if (this.watchId !== null) {
+      clearInterval(this.watchId);
+      this.watchId = null;
+    }
+  }
+
+  /** One watch step: record elapsed seconds, then lock if the limit hit. */
+  tick(): void {
+    if (!this.currentRoute || !this.isLessonRoute(this.currentRoute)) return;
+    this.recordLessonTime();
+    if (this.timer.isLocked()) this.onLocked();
+  }
+
+  private enter(clean: string): void {
+    this.currentRoute = clean;
+    this.enteredAt = Date.now();
+    const [prefix, ...params] = clean.split('/').filter(Boolean);
+    const handler = this.routes.get(prefix || 'home') ?? this.routes.get('home');
+    handler?.(params);
+  }
+
+  private isLessonRoute(clean: string): boolean {
+    const prefix = clean.split('/').filter(Boolean)[0] ?? 'home';
+    return LESSON_PREFIXES.includes(prefix);
+  }
+
+  private recordLessonTime(): void {
+    if (!this.currentRoute || !this.isLessonRoute(this.currentRoute)) return;
+    const elapsedMs = Date.now() - this.enteredAt;
+    const seconds = Math.floor(elapsedMs / 1000);
+    if (seconds > 0) this.timer.recordSeconds(seconds);
+    this.enteredAt = Date.now();
+  }
+}
