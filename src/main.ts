@@ -10,7 +10,7 @@ import { Router } from './router';
 import type { AppContext } from './components/ui';
 import { bindColorsAnimals, renderColorsAnimals } from './screens/colors-animals';
 import { bindHome, renderHome } from './screens/home';
-import { bindLetterDetail, renderLetterDetail } from './screens/letter-detail';
+import { bindLetterDetail, cancelLetterGameTimer, renderLetterDetail } from './screens/letter-detail';
 import { bindLetters, renderLetters } from './screens/letters';
 import { bindNumbers, clearPendingNameAudio, renderNumbers } from './screens/numbers';
 import { bindParentsGate, renderParentsGate } from './screens/parents-gate';
@@ -47,6 +47,10 @@ export async function boot(
     // navigation left set, so nothing plays or marks heard later.
     audio.stop();
     audio.onEnded = null;
+    // Konan 2026-12-16: a pending matching-game timer belongs to the
+    // letter screen being locked away — cancel it (awarding any
+    // earned star) so it cannot fire on the time-up screen.
+    cancelLetterGameTimer();
     surahPlayers.forEach((p) => p.clearPlayOnMount());
     clearPendingNameAudio();
     router.setCurrent('time-up');
@@ -58,6 +62,11 @@ export async function boot(
   const ctx: AppContext = { store, audio, sfx, timer, gate, router };
 
   const show = (html: string, bind: () => void): void => {
+    // Konan 2026-12-16: leaving a screen cancels its pending
+    // matching-game timer (awarding any earned star) before the new
+    // screen renders — a stale completion timer must never hide the
+    // next screen's «الحرف التالي» button.
+    cancelLetterGameTimer();
     audio.stop();
     // QA-1/QA-2: the surah player's onEnded closure belongs to the player
     // screen only. Every navigation clears it FIRST, so a sound ending on

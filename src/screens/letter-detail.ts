@@ -57,6 +57,18 @@ export function nextLetterId(id: string): string | null {
 // completion timer, or the old timer overwrites the new round.
 let cancelActiveGameTimer: (() => void) | null = null;
 
+// Konan 2026-12-16: leaving the screen must cancel the pending game
+// timer too, not only restarting the game. Otherwise completing the
+// game and tapping the still-visible «الحرف التالي» within the 700ms
+// window lets the stale showCompletion fire on the NEXT screen and
+// hide its next-letter button. Cancelling awards the earned star
+// (see cancelActiveGameTimer below), so leaving never drops it.
+// main.ts calls this on every navigation / lock.
+export function cancelLetterGameTimer(): void {
+  cancelActiveGameTimer?.();
+  cancelActiveGameTimer = null;
+}
+
 function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
   cancelActiveGameTimer?.();
   cancelActiveGameTimer = null;
@@ -113,6 +125,10 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
   const showCompletion = (): void => {
     redrawTimer = null;
     const newly = awardStar();
+    // Defence in depth (Konan 2026-12-16): if this game's area is no
+    // longer on screen, the panel and the button-hiding below belong
+    // to a screen the child already left — never touch the live root.
+    if (!area.isConnected) return;
     // Hide the static "next letter" button while the completion
     // panel shows its own — no duplicate buttons (F12).
     const staticNext = root.querySelector<HTMLElement>('.next-letter-wrap');
