@@ -19,7 +19,10 @@ export function bindSetup(root: HTMLElement, ctx: AppContext): void {
     btn.addEventListener('click', () => {
       ctx.sfx.click();
       ctx.store.setAgeGroup(btn.dataset.age as '3-5' | '5-7');
-      ctx.router.navigate('home');
+      // Replace the setup history entry with home: Android back from
+      // home must not return to setup (the route guard is the backstop).
+      window.history.replaceState(null, '', '#/home');
+      ctx.router.handle('#/home');
     });
   });
 }

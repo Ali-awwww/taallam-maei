@@ -25,10 +25,12 @@ type PlayResult = 'ok' | 'missing' | 'error';
 
 class StubAudio {
   played: string[] = [];
+  playedToEnd: string[] = [];
   stopCalls = 0;
   result: PlayResult = 'ok';
   onEnded: (() => void) | null = null;
   private readonly missingSet = new Set<string>();
+  private pendingEnd: ((result: PlayResult | 'stopped') => void) | null = null;
 
   async play(path: string): Promise<PlayResult> {
     this.played.push(path);
@@ -36,9 +38,26 @@ class StubAudio {
     return this.result;
   }
 
+  // Mirrors AudioEngine.playToEnd: resolves only when the test ends the
+  // clip via endClip(), or as 'stopped' when stop() interrupts it.
+  playToEnd(path: string): Promise<PlayResult | 'stopped'> {
+    this.playedToEnd.push(path);
+    return new Promise((resolve) => {
+      this.pendingEnd = resolve;
+    });
+  }
+  endClip(result: PlayResult = 'ok'): void {
+    const resolve = this.pendingEnd;
+    this.pendingEnd = null;
+    resolve?.(result);
+  }
+
   preload(): void {}
   stop(): void {
     this.stopCalls++;
+    const resolve = this.pendingEnd;
+    this.pendingEnd = null;
+    resolve?.('stopped');
   }
   isMissing(path: string): boolean {
     return this.missingSet.has(path);
@@ -294,6 +313,55 @@ describe('numbers flow (S3, SC3)', () => {
       expect(audio.played).toContain('audio/numbers/5-name.mp3');
     });
     expect(audio.played.filter((p) => p === 'audio/numbers/2-name.mp3')).toHaveLength(2);
+  });
+
+  it('«عدّ معي» waits for each clip to end before the next, star only at the end', async () => {
+    const { ctx, audio, store } = makeCtx();
+    const root = mount(renderNumbers(ctx, 3));
+    bindNumbers(root, ctx, 3);
+    click(root, '[data-action="count-with-me"]');
+    await vi.waitFor(() => {
+      expect(audio.playedToEnd).toEqual(['audio/numbers/1-name.mp3']);
+    });
+    // Clip 1 still playing: clip 2 must not have started, no star yet.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(audio.playedToEnd).toEqual(['audio/numbers/1-name.mp3']);
+    expect(store.hasStar('number-3')).toBe(false);
+    audio.endClip();
+    await vi.waitFor(() => {
+      expect(audio.playedToEnd).toEqual([
+        'audio/numbers/1-name.mp3',
+        'audio/numbers/2-name.mp3',
+      ]);
+    });
+    expect(store.hasStar('number-3')).toBe(false);
+    audio.endClip();
+    await vi.waitFor(() => {
+      expect(audio.playedToEnd).toHaveLength(3);
+    });
+    expect(store.hasStar('number-3')).toBe(false);
+    audio.endClip();
+    await vi.waitFor(() => {
+      expect(store.hasStar('number-3')).toBe(true);
+    });
+    expect(root.textContent).toContain('أكملت العدّ');
+  });
+
+  it('choosing another number cancels a running «عدّ معي» with no star', async () => {
+    const { ctx, audio, store } = makeCtx();
+    const root = mount(renderNumbers(ctx, 3));
+    bindNumbers(root, ctx, 3);
+    click(root, '[data-action="count-with-me"]');
+    await vi.waitFor(() => {
+      expect(audio.playedToEnd).toEqual(['audio/numbers/1-name.mp3']);
+    });
+    // Navigation to another number stops audio (main.ts), settling the
+    // loop's wait as 'stopped'; the row tap also bumps the sequence.
+    click(root, '[data-number="5"]');
+    audio.stop();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(audio.playedToEnd).toEqual(['audio/numbers/1-name.mp3']);
+    expect(store.hasStar('number-3')).toBe(false);
   });
 });
 

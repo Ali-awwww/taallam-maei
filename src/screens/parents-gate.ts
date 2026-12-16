@@ -73,8 +73,22 @@ export function bindParentsGate(root: HTMLElement, ctx: AppContext, mode: GateMo
             rerender('set-new');
             return;
           }
-          if (error) error.textContent = 'إجابة خاطئة — حاول مرة أخرى';
           entry = '';
+          if (ctx.gate.isResetLockedOut()) {
+            question = null;
+            const area = root.querySelector<HTMLElement>('#reset-area');
+            if (area) area.innerHTML = '';
+            if (error) error.textContent = 'محاولات خاطئة كثيرة — انتظر دقيقة ثم حاول مرة أخرى';
+          } else {
+            // Rotate to a fresh question after every wrong answer so the
+            // same question can never be brute-forced guess by guess.
+            question = makeResetQuestion();
+            const area = root.querySelector<HTMLElement>('#reset-area');
+            if (area) area.innerHTML = `<h2>${question.text}</h2><p class="hint">اكتب الإجابة بالأرقام ثم اضغط ✓</p>`;
+            if (error) {
+              error.textContent = `إجابة خاطئة — سؤال جديد (تبقّى ${ctx.gate.resetAttemptsLeft()} محاولات)`;
+            }
+          }
           draw();
           return;
         }
@@ -103,6 +117,10 @@ export function bindParentsGate(root: HTMLElement, ctx: AppContext, mode: GateMo
 
   root.querySelector('[data-action="forgot"]')?.addEventListener('click', () => {
     ctx.sfx.click();
+    if (ctx.gate.isResetLockedOut()) {
+      if (error) error.textContent = 'محاولات خاطئة كثيرة — انتظر دقيقة ثم حاول مرة أخرى';
+      return;
+    }
     question = makeResetQuestion();
     const area = root.querySelector<HTMLElement>('#reset-area');
     if (area) area.innerHTML = `<h2>${question.text}</h2><p class="hint">اكتب الإجابة بالأرقام ثم اضغط ✓</p>`;

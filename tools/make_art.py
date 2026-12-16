@@ -26,7 +26,20 @@ def svg(body: str) -> str:
 
 
 def el(tag: str, attrs: str) -> str:
-    return f"  <{tag} {attrs} />"
+    # Konan 2026-12-15: 16/40 SVGs carried duplicate attributes (the
+    # helpers' defaults plus an `extra` override of the same name) —
+    # invalid XML that strict parsers reject. Later occurrences win
+    # (the override the caller intended), first position is kept.
+    import re
+
+    seen: dict[str, str] = {}
+    order: list[str] = []
+    for name, value in re.findall(r'([A-Za-z_:][\w:.-]*)="([^"]*)"', attrs):
+        if name not in seen:
+            order.append(name)
+        seen[name] = value
+    merged = " ".join(f'{name}="{seen[name]}"' for name in order)
+    return f"  <{tag} {merged} />"
 
 
 def c(cx, cy, r, fill, extra="") -> str:

@@ -42,6 +42,17 @@ export class ParentGate {
 
   private failedAttempts = 0;
   private lockedUntilMs = 0;
+  // Konan 2026-12-16: the recovery question must not accept unlimited
+  // guesses on the same question (that bypassed the PIN lockout).
+  // Three wrong answers lock recovery for a minute; the screen also
+  // rotates to a fresh question after every wrong answer.
+  private static readonly MAX_RESET_ATTEMPTS = 3;
+  private resetFailedAttempts = 0;
+  private resetLockedUntilMs = 0;
+  // Session unlock: the parents route is reachable only after a PIN
+  // verify/setup in this session — a direct #/parents hash must bounce
+  // to the gate (Konan: «قسم الأهل بلا PIN»).
+  private unlocked = false;
 
   constructor(
     private readonly store: ProgressStore,
@@ -62,6 +73,7 @@ export class ParentGate {
     this.store.setPinHash(hashPin(pin));
     this.failedAttempts = 0;
     this.lockedUntilMs = 0;
+    this.unlocked = true;
     return true;
   }
 
@@ -76,6 +88,7 @@ export class ParentGate {
     if (this.isLockedOut()) return false;
     if (hashPin(pin) === stored) {
       this.failedAttempts = 0;
+      this.unlocked = true;
       return true;
     }
     this.failedAttempts++;
@@ -86,8 +99,37 @@ export class ParentGate {
     return false;
   }
 
+  /** True only after a PIN verify/setup in this session. */
+  isUnlocked(): boolean {
+    return this.unlocked;
+  }
+
+  /** Leaving the parents section re-locks it (direct hash then bounces). */
+  lock(): void {
+    this.unlocked = false;
+  }
+
+  isResetLockedOut(): boolean {
+    return this.now() < this.resetLockedUntilMs;
+  }
+
+  resetAttemptsLeft(): number {
+    if (this.isResetLockedOut()) return 0;
+    return ParentGate.MAX_RESET_ATTEMPTS - this.resetFailedAttempts;
+  }
+
   checkReset(question: ResetQuestion, answer: number): boolean {
-    return Number(answer) === question.answer;
+    if (this.isResetLockedOut()) return false;
+    if (Number(answer) === question.answer) {
+      this.resetFailedAttempts = 0;
+      return true;
+    }
+    this.resetFailedAttempts++;
+    if (this.resetFailedAttempts >= ParentGate.MAX_RESET_ATTEMPTS) {
+      this.resetLockedUntilMs = this.now() + ParentGate.LOCKOUT_MS;
+      this.resetFailedAttempts = 0;
+    }
+    return false;
   }
 
   /** A correct reset answer clears the old PIN so a new one can be set. */
@@ -96,5 +138,8 @@ export class ParentGate {
     // Recovery by the parent also clears any lockout.
     this.failedAttempts = 0;
     this.lockedUntilMs = 0;
+    this.resetFailedAttempts = 0;
+    this.resetLockedUntilMs = 0;
+    this.unlocked = false;
   }
 }

@@ -59,6 +59,84 @@ describe('AudioEngine', () => {
     expect(el.pause).toHaveBeenCalled();
   });
 
+  it('playToEnd resolves only when the clip ends, not when it starts', async () => {
+    const el = makeMockEl(() => Promise.resolve()) as MockEl & { onended: (() => void) | null };
+    const engine = new AudioEngine(() => el as unknown as HTMLAudioElement);
+    let resolved: string | null = null;
+    const p = engine.playToEnd('audio/numbers/1-name.mp3').then((r) => {
+      resolved = r;
+      return r;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resolved).toBeNull();
+    el.onended?.();
+    await expect(p).resolves.toBe('ok');
+  });
+
+  it('a sequence awaiting playToEnd never starts clip 2 before clip 1 ends', async () => {
+    const els: Array<MockEl & { onended: (() => void) | null }> = [];
+    const engine = new AudioEngine((src) => {
+      const el = makeMockEl(() => Promise.resolve()) as MockEl & {
+        onended: (() => void) | null;
+      };
+      el.src = src;
+      els.push(el);
+      return el as unknown as HTMLAudioElement;
+    });
+    const heard: string[] = [];
+    const sequence = (async () => {
+      for (const path of ['audio/numbers/1-name.mp3', 'audio/numbers/2-name.mp3']) {
+        const result = await engine.playToEnd(path);
+        if (result === 'stopped') return;
+        heard.push(path);
+      }
+    })();
+    await Promise.resolve();
+    await Promise.resolve();
+    // Only the first clip exists so far: the second has not started.
+    expect(els).toHaveLength(1);
+    expect(heard).toEqual([]);
+    els[0].onended?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(els).toHaveLength(2);
+    expect(heard).toEqual(['audio/numbers/1-name.mp3']);
+    els[1].onended?.();
+    await sequence;
+    expect(heard).toEqual(['audio/numbers/1-name.mp3', 'audio/numbers/2-name.mp3']);
+  });
+
+  it('stop() settles a playToEnd wait as "stopped" at once', async () => {
+    const el = makeMockEl(() => Promise.resolve());
+    const engine = new AudioEngine(() => el as unknown as HTMLAudioElement);
+    const p = engine.playToEnd('audio/numbers/1-name.mp3');
+    engine.stop();
+    await expect(p).resolves.toBe('stopped');
+    expect(el.pause).toHaveBeenCalled();
+  });
+
+  it('another play() interrupts a playToEnd wait as "stopped"', async () => {
+    const els: MockEl[] = [];
+    const engine = new AudioEngine(() => {
+      const el = makeMockEl(() => Promise.resolve());
+      els.push(el);
+      return el as unknown as HTMLAudioElement;
+    });
+    const p = engine.playToEnd('audio/numbers/1-name.mp3');
+    await engine.play('audio/numbers/3-name.mp3');
+    await expect(p).resolves.toBe('stopped');
+  });
+
+  it('playToEnd on a missing file resolves "missing"', async () => {
+    const el = makeMockEl(() => Promise.reject(new Error('load failed')));
+    const engine = new AudioEngine(() => el as unknown as HTMLAudioElement);
+    const p = engine.playToEnd('audio/numbers/1-name.mp3');
+    el.trigger('error');
+    await expect(p).resolves.toBe('missing');
+    expect(engine.isMissing('audio/numbers/1-name.mp3')).toBe(true);
+  });
+
   it('preload does not throw when the file is missing', () => {
     const el = makeMockEl(() => Promise.resolve());
     const engine = new AudioEngine(() => el as unknown as HTMLAudioElement);

@@ -49,6 +49,11 @@ export function bindSurahPlayer(
 ): void {
   bindBack(root, ctx.router);
   let playing = false;
+  // Konan 2026-12-16: a double tap while playback is starting must not
+  // let the first (stopped) call's stale result overwrite the second
+  // call's state. Every play/stop bumps the generation; only the newest
+  // generation may write playing/feedback.
+  let playGeneration = 0;
 
   const playBtn = root.querySelector<HTMLButtonElement>('[data-action="play"]');
   const autoplayBtn = root.querySelector<HTMLButtonElement>('[data-action="autoplay"]');
@@ -92,6 +97,7 @@ export function bindSurahPlayer(
   };
 
   ctx.audio.onEnded = () => {
+    playGeneration++;
     playing = false;
     setPlayLabel();
     // Heard ONLY on a finished play-through (F6) — never on navigation.
@@ -103,8 +109,14 @@ export function bindSurahPlayer(
 
   const playCurrent = async (): Promise<void> => {
     ctx.sfx.click();
+    const generation = ++playGeneration;
+    // Starting state is set at once: a second tap now sees "playing"
+    // and stops instead of starting a competing play.
+    playing = true;
+    setPlayLabel();
     const ayah = player.currentAyah();
     const result = await ctx.audio.play(ayah.audio);
+    if (generation !== playGeneration) return; // superseded — stale result
     const feedback = root.querySelector<HTMLElement>('#surah-feedback');
     if (result === 'ok') {
       playing = true;
@@ -123,6 +135,7 @@ export function bindSurahPlayer(
   // Play/stop toggle (F5): tapping play while an ayah plays stops it.
   playBtn?.addEventListener('click', () => {
     if (playing) {
+      playGeneration++;
       ctx.audio.stop();
       playing = false;
       setPlayLabel();
@@ -142,6 +155,9 @@ export function bindSurahPlayer(
   root.querySelector('[data-action="next"]')?.addEventListener('click', () => {
     ctx.sfx.click();
     if (player.next()) {
+      playGeneration++;
+      playing = false;
+      setPlayLabel();
       player.setPlayOnMount();
       ctx.router.navigate(`surah/${surah.number}/${player.currentIndex() + 1}`);
     }
@@ -150,6 +166,9 @@ export function bindSurahPlayer(
   root.querySelector('[data-action="prev"]')?.addEventListener('click', () => {
     ctx.sfx.click();
     if (player.prev()) {
+      playGeneration++;
+      playing = false;
+      setPlayLabel();
       player.setPlayOnMount();
       ctx.router.navigate(`surah/${surah.number}/${player.currentIndex() + 1}`);
     }

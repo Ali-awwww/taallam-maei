@@ -28,6 +28,60 @@ export function defaultProgress(): ProgressData {
   };
 }
 
+/**
+ * Shape validation on load (Konan 2026-12-16: «تحميل تقدم بلا تحقق شكل»).
+ * Stored JSON is untrusted: a wrong-typed field (stars as a string, an
+ * age group outside the two values, a string time limit, a numeric PIN
+ * hash, negative play seconds) must fall back to its default instead of
+ * crashing screens or silently disabling the parents gate / time limit.
+ * Valid fields survive even when a sibling field is corrupt.
+ */
+export function sanitizeProgress(parsed: unknown): ProgressData {
+  const out = defaultProgress();
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+  const p = parsed as Record<string, unknown>;
+
+  if (p.stars && typeof p.stars === 'object' && !Array.isArray(p.stars)) {
+    for (const [id, at] of Object.entries(p.stars as Record<string, unknown>)) {
+      if (typeof at === 'number' && Number.isFinite(at) && at > 0) out.stars[id] = at;
+    }
+  }
+  if (p.timeLimitMinutes === null) out.timeLimitMinutes = null;
+  else if (
+    typeof p.timeLimitMinutes === 'number' &&
+    Number.isFinite(p.timeLimitMinutes) &&
+    p.timeLimitMinutes > 0
+  ) {
+    out.timeLimitMinutes = Math.floor(p.timeLimitMinutes);
+  }
+  if (p.ageGroup === '3-5' || p.ageGroup === '5-7') out.ageGroup = p.ageGroup;
+  if (typeof p.pinHash === 'string' && /^[0-9a-f]{8,64}$/i.test(p.pinHash)) {
+    out.pinHash = p.pinHash;
+  }
+  const seconds = sanitizeSecondsMap(p.playSecondsByDate);
+  if (seconds) out.playSecondsByDate = seconds;
+  else {
+    // Pre-migration shape: whole minutes per date.
+    const minutes = sanitizeSecondsMap(p.playMinutesByDate);
+    if (minutes) {
+      for (const [date, m] of Object.entries(minutes)) out.playSecondsByDate[date] = m * 60;
+    }
+  }
+  return out;
+}
+
+function sanitizeSecondsMap(value: unknown): Record<string, number> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out: Record<string, number> = {};
+  for (const [date, secs] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    if (typeof secs === 'number' && Number.isFinite(secs) && secs >= 0) {
+      out[date] = Math.floor(secs);
+    }
+  }
+  return out;
+}
+
 export class ProgressStore {
   private data: ProgressData;
   private pending: Promise<void> = Promise.resolve();
@@ -65,31 +119,11 @@ export class ProgressStore {
     }
     if (raw) {
       try {
-        this.data = {
-          ...defaultProgress(),
-          ...this.normalize(
-            JSON.parse(raw) as Partial<ProgressData> & { playMinutesByDate?: Record<string, number> },
-          ),
-        };
+        this.data = sanitizeProgress(JSON.parse(raw) as unknown);
       } catch {
         this.data = defaultProgress();
       }
     }
-  }
-
-  /** Converts the pre-migration shape (whole minutes) to seconds. */
-  private normalize(
-    parsed: Partial<ProgressData> & { playMinutesByDate?: Record<string, number> },
-  ): Partial<ProgressData> {
-    const { playMinutesByDate, ...rest } = parsed;
-    const out: Partial<ProgressData> = { ...rest };
-    if (playMinutesByDate && !parsed.playSecondsByDate) {
-      out.playSecondsByDate = {};
-      for (const [date, minutes] of Object.entries(playMinutesByDate)) {
-        out.playSecondsByDate[date] = minutes * 60;
-      }
-    }
-    return out;
   }
 
   private save(): void {

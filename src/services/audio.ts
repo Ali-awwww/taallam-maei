@@ -11,9 +11,13 @@ function defaultFactory(src: string): HTMLAudioElement {
   return el;
 }
 
+export type PlayToEndResult = PlayResult | 'stopped';
+
 export class AudioEngine {
   private current: HTMLAudioElement | null = null;
   private readonly missing = new Set<string>();
+  /** Resolver of an in-flight playToEnd() wait, settled by stop(). */
+  private pendingWait: ((result: PlayToEndResult) => void) | null = null;
   /** Called when the current audio finishes playing (surah player). */
   onEnded: (() => void) | null = null;
 
@@ -43,6 +47,62 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Play a clip and resolve only when it FINISHES (the 'ended' event, or a
+   * timeout of the clip's own duration + margin if 'ended' never fires) —
+   * unlike play(), which resolves as soon as playback starts. Sequential
+   * callers («عدّ معي») must use this, otherwise each next play() stops the
+   * previous clip immediately and only the last one is heard.
+   * stop() — directly, via navigation, or via any other play()/playToEnd()
+   * call — settles the wait at once with 'stopped' so the caller can
+   * abandon its sequence instead of continuing over a new screen/clip.
+   */
+  async playToEnd(path: string): Promise<PlayToEndResult> {
+    this.stop();
+    const el = this.factory(path);
+    el.src = path;
+    this.current = el;
+    return new Promise<PlayToEndResult>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = (result: PlayToEndResult): void => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) clearTimeout(timer);
+        if (this.pendingWait === finish) this.pendingWait = null;
+        if (this.current === el && result !== 'stopped') this.current = null;
+        resolve(result);
+      };
+      this.pendingWait = finish;
+      const armTimeout = (): void => {
+        if (timer !== null) clearTimeout(timer);
+        const duration = el.duration;
+        const ms =
+          typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+            ? duration * 1000 + 750
+            : 20000;
+        timer = setTimeout(() => finish('ok'), ms);
+      };
+      el.onended = () => {
+        this.onEnded?.();
+        finish('ok');
+      };
+      el.addEventListener('loadedmetadata', armTimeout);
+      el.addEventListener('error', () => {
+        this.missing.add(path);
+        finish('missing');
+      });
+      armTimeout();
+      try {
+        el.play().catch(() => {
+          finish(this.missing.has(path) ? 'missing' : 'error');
+        });
+      } catch {
+        finish(this.missing.has(path) ? 'missing' : 'error');
+      }
+    });
+  }
+
   preload(path: string): void {
     try {
       const el = this.factory(path);
@@ -55,6 +115,11 @@ export class AudioEngine {
   }
 
   stop(): void {
+    // Settle any playToEnd() wait first: the sequence awaiting it must
+    // learn it was interrupted, not hang until its timeout.
+    const wait = this.pendingWait;
+    this.pendingWait = null;
+    wait?.('stopped');
     if (this.current) {
       try {
         this.current.pause();

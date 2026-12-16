@@ -71,7 +71,18 @@ export async function boot(
   };
 
   router.register('home', () => show(renderHome(ctx), () => bindHome(root, ctx)));
-  router.register('setup', () => show(renderSetup(), () => bindSetup(root, ctx)));
+  router.register('setup', () => {
+    // Konan 2026-12-16: once the age group is set, setup is closed —
+    // Android back after first setup and a direct #/setup hash both
+    // land on home instead of letting the child change the age group
+    // without the parents gate. replaceState keeps setup out of history.
+    if (store.getAgeGroup() !== null) {
+      window.history.replaceState(null, '', '#/home');
+      router.handle('#/home');
+      return;
+    }
+    show(renderSetup(), () => bindSetup(root, ctx));
+  });
   router.register('letters', () => show(renderLetters(ctx), () => bindLetters(root, ctx)));
   router.register('letter', (params) => {
     const item = LETTERS.find((l) => l.id === params[0]) ?? LETTERS[0];
@@ -104,10 +115,25 @@ export async function boot(
   });
   router.register('stars', () => show(renderStars(ctx), () => bindStars(root, ctx)));
   router.register('parents-gate', () => show(renderParentsGate(ctx), () => bindParentsGate(root, ctx)));
-  router.register('parents', () => show(renderParents(ctx), () => bindParents(root, ctx)));
+  router.register('parents', () => {
+    // Parents section only after a PIN verify/setup in this session;
+    // a direct #/parents hash bounces to the gate.
+    if (!gate.isUnlocked()) {
+      window.history.replaceState(null, '', '#/parents-gate');
+      router.handle('#/parents-gate');
+      return;
+    }
+    show(renderParents(ctx), () => bindParents(root, ctx));
+  });
   router.register('time-up', () => show(renderTimeUp(ctx), () => bindTimeUp(root, ctx)));
 
-  window.addEventListener('hashchange', () => router.handle(window.location.hash));
+  window.addEventListener('hashchange', () => {
+    // Leaving the parents section re-locks it.
+    if (!window.location.hash.startsWith('#/parents')) gate.lock();
+    router.handle(window.location.hash);
+  });
+  // Background time must not count as lesson time.
+  document.addEventListener('visibilitychange', () => router.handleVisibility(document.hidden));
 
   // Periodic watch: lock mid-lesson when the daily limit is reached (F3).
   router.startWatch();

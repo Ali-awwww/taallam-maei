@@ -49,6 +49,12 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
   bindBack(root, ctx.router);
   let current = selected;
   let session = new CountingSession(current);
+  // «عدّ معي» sequence token: bumped by every other interaction (number
+  // row, name button, item tap, a fresh count) so a running count loop
+  // abandons itself instead of counting over the child's new action.
+  // Leaving the screen also cancels it: navigation calls audio.stop(),
+  // which settles the loop's playToEnd() wait with 'stopped'.
+  let countSeq = 0;
 
   const drawItems = (): void => {
     const item = NUMBERS[current - 1];
@@ -61,6 +67,7 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
     area.querySelectorAll<HTMLButtonElement>('[data-item]').forEach((btn) => {
       btn.addEventListener('click', () => {
         ctx.sfx.click();
+        countSeq++;
         const res = session.tap(Number(btn.dataset.item));
         if (res.counted) {
           btn.classList.add('counted');
@@ -101,6 +108,7 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
   root.querySelectorAll<HTMLButtonElement>('[data-number]').forEach((btn) => {
     btn.addEventListener('click', () => {
       ctx.sfx.click();
+      countSeq++;
       const tapped = Number(btn.dataset.number);
       // N2: tapping the already-selected number is a router no-op (same
       // route — navigate() returns early), so no re-render ever consumes
@@ -141,6 +149,7 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
 
   root.querySelector('[data-action="play-name"]')?.addEventListener('click', async () => {
     ctx.sfx.click();
+    countSeq++;
     await playNameAudio(current);
   });
 
@@ -148,8 +157,14 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
     ctx.sfx.click();
     // Count aloud in sequence by playing the recorded name clips 1..N
     // (no separate "count" recordings — the 10 name clips are reused).
-    // Visual highlight runs in parallel so the lesson works even while
-    // the human-voice recordings are still pending.
+    // Each clip is awaited to its END (playToEnd): play() resolves at
+    // playback start, so awaiting it let every next clip stop the
+    // previous one instantly — only the last number was heard and the
+    // star landed at once. The highlight moves with the clip being
+    // heard. Interruption (leaving the screen, another number, any
+    // other tap) settles the wait as 'stopped' / bumps countSeq, and
+    // the loop abandons the count without granting the star.
+    const mine = ++countSeq;
     void (async () => {
       const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-item]')];
       session = new CountingSession(current);
@@ -157,15 +172,24 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
       const feedback = root.querySelector<HTMLElement>('#count-feedback');
       let audioMissing = false;
       for (let i = 0; i < buttons.length; i++) {
-        const result = await ctx.audio.play(NUMBERS[i].audioName);
-        if (result === 'missing') audioMissing = true;
         session.tap(i);
         buttons[i].classList.add('counted');
         if (feedback) {
           feedback.textContent = audioMissing ? `${i + 1} (الصوت غير متوفر)` : `${i + 1}`;
         }
+        const result = await ctx.audio.playToEnd(NUMBERS[i].audioName);
+        if (mine !== countSeq || result === 'stopped') return;
+        if (result === 'missing' || result === 'error') {
+          // No clip to wait for (recordings still pending): pace the
+          // visual count so the child still sees it step by step
+          // instead of all numbers lighting at once.
+          audioMissing = true;
+          if (feedback) feedback.textContent = `${i + 1} (الصوت غير متوفر)`;
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          if (mine !== countSeq) return;
+        }
       }
-      if (session.isComplete()) completeLesson();
+      if (mine === countSeq && session.isComplete()) completeLesson();
     })();
   });
 

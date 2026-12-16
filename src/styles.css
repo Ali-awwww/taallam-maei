@@ -20,6 +20,26 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Card/button touch (Konan: «لمس البطاقات»): rapid child taps must land
+   on the card itself — no double-tap zoom delay, no text selection or
+   long-press callout, and inner pictures/labels never swallow the tap
+   or start an image drag. */
+button {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+button img,
+.big-card > *,
+.game-option > *,
+.count-item > * {
+  pointer-events: none;
+}
+img {
+  -webkit-user-drag: none;
+}
+
 html,
 body {
   margin: 0;

@@ -52,7 +52,14 @@ export function nextLetterId(id: string): string | null {
   return LETTERS[idx + 1].id;
 }
 
+// Konan 2026-12-16: restarting the matching game within the 700ms
+// transition window must cancel the previous game's pending redraw /
+// completion timer, or the old timer overwrites the new round.
+let cancelActiveGameTimer: (() => void) | null = null;
+
 function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
+  cancelActiveGameTimer?.();
+  cancelActiveGameTimer = null;
   const distractors = LETTERS.filter((l) => l.id !== item.id);
   const game = new MatchingGame(item, distractors);
   const area = root.querySelector<HTMLElement>('#game-area');
@@ -75,6 +82,13 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
   // overload must not leak in via the test types.
   let redrawTimer: number | null = null;
   let completionPending = false;
+  cancelActiveGameTimer = () => {
+    if (redrawTimer !== null) {
+      clearTimeout(redrawTimer);
+      redrawTimer = null;
+    }
+    completionPending = true; // stale option taps can no longer score
+  };
 
   const showCompletion = (): void => {
     redrawTimer = null;

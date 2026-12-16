@@ -15,6 +15,7 @@ export class Router {
   private currentRoute = '';
   private enteredAt = 0;
   private watchId: ReturnType<typeof setInterval> | null = null;
+  private hidden = false;
 
   constructor(
     private readonly timer: PlayTimer,
@@ -89,8 +90,24 @@ export class Router {
     }
   }
 
+  /**
+   * Background/foreground (Konan: «زمن الخلفية»): hiding the app records
+   * the lesson seconds so far and pauses the clock; showing it restarts
+   * the clock, so time spent in the background never counts as play.
+   */
+  handleVisibility(hidden: boolean): void {
+    if (hidden) {
+      this.recordLessonTime();
+      this.hidden = true;
+    } else {
+      this.hidden = false;
+      this.enteredAt = Date.now();
+    }
+  }
+
   /** One watch step: record elapsed seconds, then lock if the limit hit. */
   tick(): void {
+    if (this.hidden) return;
     if (!this.currentRoute || !this.isLessonRoute(this.currentRoute)) return;
     this.recordLessonTime();
     if (this.timer.isLocked()) this.onLocked();
@@ -110,9 +127,13 @@ export class Router {
   }
 
   private recordLessonTime(): void {
+    if (this.hidden) return;
     if (!this.currentRoute || !this.isLessonRoute(this.currentRoute)) return;
     const elapsedMs = Date.now() - this.enteredAt;
-    const seconds = Math.floor(elapsedMs / 1000);
+    // The watch records every 15s, so a foreground gap is ~15s. Cap one
+    // record at 30s: a throttled/backgrounded WebView that never fired
+    // visibilitychange can no longer dump hours into today's counter.
+    const seconds = Math.min(30, Math.floor(elapsedMs / 1000));
     if (seconds > 0) this.timer.recordSeconds(seconds);
     this.enteredAt = Date.now();
   }
