@@ -64,6 +64,10 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
   const game = new MatchingGame(item, distractors);
   const area = root.querySelector<HTMLElement>('#game-area');
   if (!area) return;
+  // A previous completion panel hid the static next button; the new game
+  // replaces that panel, so the button comes back with it.
+  const staticNext = root.querySelector<HTMLElement>('.next-letter-wrap');
+  if (staticNext) staticNext.style.display = '';
   // Age split (spec A2, N1): 3–5 plays with pictures only — the written
   // word is hidden from the question and from every option; the target
   // picture is shown above the game area, so «the same picture» is the
@@ -82,7 +86,23 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
   // overload must not leak in via the test types.
   let redrawTimer: number | null = null;
   let completionPending = false;
+  // Konan 2026-12-16 12:56: once the final answer lands, the star is
+  // earned even though the completion panel is deferred 700ms. Cancelling
+  // the pending timer (restart inside that window) must award the earned
+  // star first, never drop it. Awarding is idempotent: exactly once,
+  // whichever path reaches it first — the panel or the cancel.
+  let completionEarned = false;
+  let starAwarded = false;
+  let starNewly = false;
+  const awardStar = (): boolean => {
+    if (!starAwarded) {
+      starAwarded = true;
+      starNewly = ctx.store.completeLesson(`letter-${item.id}`);
+    }
+    return starNewly;
+  };
   cancelActiveGameTimer = () => {
+    if (completionEarned) awardStar();
     if (redrawTimer !== null) {
       clearTimeout(redrawTimer);
       redrawTimer = null;
@@ -92,7 +112,7 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
 
   const showCompletion = (): void => {
     redrawTimer = null;
-    const newly = ctx.store.completeLesson(`letter-${item.id}`);
+    const newly = awardStar();
     // Hide the static "next letter" button while the completion
     // panel shows its own — no duplicate buttons (F12).
     const staticNext = root.querySelector<HTMLElement>('.next-letter-wrap');
@@ -144,6 +164,7 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
               redrawTimer = null;
             }
             completionPending = true;
+            completionEarned = true;
             redrawTimer = window.setTimeout(showCompletion, 700);
           } else {
             feedback.textContent = 'صحيح! 👏';

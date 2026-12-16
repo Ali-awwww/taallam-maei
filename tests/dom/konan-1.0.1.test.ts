@@ -134,6 +134,36 @@ describe('matching game restart within 700ms (Konan 10:29)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('restarting immediately after the final answer keeps the earned star (Konan 12:56)', () => {
+    vi.useFakeTimers();
+    try {
+      const { ctx, store } = makeCtx();
+      const item = LETTERS[0];
+      const root = mount(renderLetterDetail(ctx, item));
+      bindLetterDetail(root, ctx, item);
+      click(root, '[data-action="start-game"]');
+      // Two rounds settled normally; the third answer earns the star and
+      // schedules showCompletion 700ms out.
+      for (let round = 0; round < 2; round++) {
+        click(root, '[data-option="alif"]');
+        vi.advanceTimersByTime(800);
+      }
+      click(root, '[data-option="alif"]'); // final answer: completion pending
+      click(root, '[data-action="start-game"]'); // restart inside the 700ms window
+      // The earned star must survive the restart, and the new game starts.
+      expect(store.hasStar('letter-alif')).toBe(true);
+      expect(store.totalStars()).toBe(1);
+      expect(root.textContent).toContain('الجولة 1 من 3');
+      vi.advanceTimersByTime(1500); // cancelled completion must not fire late
+      expect(store.hasStar('letter-alif')).toBe(true);
+      expect(store.totalStars()).toBe(1);
+      expect(root.textContent).toContain('الجولة 1 من 3');
+      expect(root.querySelector('.big-star')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('setup + parents route guards (Konan 04:39 + parents without PIN)', () => {
