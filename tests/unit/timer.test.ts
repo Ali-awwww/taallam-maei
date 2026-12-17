@@ -77,6 +77,23 @@ describe('PlayTimer (SC7)', () => {
     expect(timer.remainingSeconds()).toBe(0);
   });
 
+  it('a session crossing midnight is split across both days (Konan)', () => {
+    // 30 lesson seconds ending 10s after midnight: 20s belong to the
+    // old day, 10s to the new day — not all 30 to the new day.
+    now = new Date(2026, 11, 11, 0, 0, 10);
+    timer.recordSeconds(30);
+    expect(store.playSeconds('2026-12-10')).toBe(20);
+    expect(store.playSeconds('2026-12-11')).toBe(10);
+    expect(timer.secondsPlayedToday()).toBe(10);
+  });
+
+  it('a session ending exactly at midnight belongs to the old day (Konan)', () => {
+    now = new Date(2026, 11, 11, 0, 0, 0);
+    timer.recordSeconds(30);
+    expect(store.playSeconds('2026-12-10')).toBe(30);
+    expect(store.playSeconds('2026-12-11')).toBe(0);
+  });
+
   it('remainingSeconds tracks the limit in seconds', () => {
     store.setTimeLimit(30);
     timer.recordSeconds(90);

@@ -367,7 +367,7 @@ describe('card touch + SVG attributes + version consistency', () => {
     }
   });
 
-  it('package.json, package-lock root and build.gradle agree on 1.0.1 / code 2 (tag must be v1.0.1)', () => {
+  it('package.json, package-lock root and build.gradle agree on 1.0.4 / code 5 (tag must be v1.0.4)', () => {
     const base = join(__dirname, '..', '..');
     const pkg = JSON.parse(readFileSync(join(base, 'package.json'), 'utf-8')) as { version: string };
     const lock = JSON.parse(readFileSync(join(base, 'package-lock.json'), 'utf-8')) as {
@@ -375,10 +375,10 @@ describe('card touch + SVG attributes + version consistency', () => {
       packages: Record<string, { version?: string }>;
     };
     const gradle = readFileSync(join(base, 'android', 'app', 'build.gradle'), 'utf-8');
-    expect(pkg.version).toBe('1.0.1');
-    expect(lock.version).toBe('1.0.1');
-    expect(lock.packages[''].version).toBe('1.0.1');
-    expect(gradle).toContain('versionName "1.0.1"');
-    expect(gradle).toContain('versionCode 2');
+    expect(pkg.version).toBe('1.0.4');
+    expect(lock.version).toBe('1.0.4');
+    expect(lock.packages[''].version).toBe('1.0.4');
+    expect(gradle).toContain('versionName "1.0.4"');
+    expect(gradle).toContain('versionCode 5');
   });
 });

@@ -90,7 +90,10 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
             }
           })();
         }
-        if (res.complete) completeLesson();
+        // Konan: only the tap that counts the last item completes the
+        // lesson — tapping an already-counted picture afterwards must
+        // not replay the success chime/message every time.
+        if (res.counted && res.complete) completeLesson();
       });
     });
   };
@@ -159,26 +162,35 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
     // (no separate "count" recordings — the 10 name clips are reused).
     // Each clip is awaited to its END (playToEnd): play() resolves at
     // playback start, so awaiting it let every next clip stop the
-    // previous one instantly — only the last number was heard and the
-    // star landed at once. The highlight moves with the clip being
-    // heard. Interruption (leaving the screen, another number, any
-    // other tap) settles the wait as 'stopped' / bumps countSeq, and
-    // the loop abandons the count without granting the star.
+    // previous one instantly — only the last number was heard.
+    // Konan vs SPEC-1.0.0 S3: «عدّ معي» is a demonstration only. It
+    // highlights each item (demo-counted) WITHOUT touching the child's
+    // counting session and earns NO star by itself; the star comes
+    // when the child taps every item. Interruption (leaving the
+    // screen, another number, any other tap) settles the wait as
+    // 'stopped' / bumps countSeq, and the loop abandons the demo and
+    // clears its highlights, leaving the child's own counted items as
+    // they were.
     const mine = ++countSeq;
     void (async () => {
       const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-item]')];
-      session = new CountingSession(current);
-      buttons.forEach((b) => b.classList.remove('counted'));
       const feedback = root.querySelector<HTMLElement>('#count-feedback');
+      const clearDemo = (): void => buttons.forEach((b) => b.classList.remove('demo-counted'));
+      clearDemo();
       let audioMissing = false;
       for (let i = 0; i < buttons.length; i++) {
-        session.tap(i);
-        buttons[i].classList.add('counted');
+        buttons[i].classList.add('demo-counted');
         if (feedback) {
           feedback.textContent = audioMissing ? `${i + 1} (الصوت غير متوفر)` : `${i + 1}`;
+          feedback.className = 'feedback';
         }
         const result = await ctx.audio.playToEnd(NUMBERS[i].audioName);
-        if (mine !== countSeq || result === 'stopped') return;
+        if (mine !== countSeq || result === 'stopped') {
+          // A newer demo owns the highlights now; only clear our own
+          // when nothing newer replaced us.
+          if (mine === countSeq) clearDemo();
+          return;
+        }
         if (result === 'missing' || result === 'error') {
           // No clip to wait for (recordings still pending): pace the
           // visual count so the child still sees it step by step
@@ -189,7 +201,13 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
           if (mine !== countSeq) return;
         }
       }
-      if (mine === countSeq && session.isComplete()) completeLesson();
+      if (mine !== countSeq) return;
+      clearDemo();
+      // Hand over to the child: one clear next step, no star yet.
+      if (feedback && !session.isComplete()) {
+        feedback.textContent = 'الآن دورك — المس كل صورة لتعدّها بنفسك';
+        feedback.className = 'feedback';
+      }
     })();
   });
 

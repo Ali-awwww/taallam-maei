@@ -108,7 +108,9 @@ export function bindParentsGate(root: HTMLElement, ctx: AppContext, mode: GateMo
             : 'رمز خاطئ — حاول مرة أخرى';
           entry = '';
         }
-      } else if (/^\d$/.test(key) && entry.length < 6) {
+      } else if (/^\d$/.test(key) && entry.length < 4) {
+        // Konan: the PIN is exactly 4 digits (the recovery answer is at
+        // most 3), so the pad never accepts a 5th/6th digit.
         entry += key;
       }
       draw();

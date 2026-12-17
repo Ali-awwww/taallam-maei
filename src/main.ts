@@ -137,8 +137,11 @@ export async function boot(
   router.register('time-up', () => show(renderTimeUp(ctx), () => bindTimeUp(root, ctx)));
 
   window.addEventListener('hashchange', () => {
-    // Leaving the parents section re-locks it.
-    if (!window.location.hash.startsWith('#/parents')) gate.lock();
+    // Leaving the parents section re-locks it. Konan: the destination
+    // must be exactly '#/parents' to stay unlocked — startsWith also
+    // matched '#/parents-gate', so going back to the gate kept the
+    // session open and re-entry needed no PIN.
+    if (window.location.hash !== '#/parents') gate.lock();
     router.handle(window.location.hash);
   });
   // Background time must not count as lesson time.

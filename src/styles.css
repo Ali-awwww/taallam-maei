@@ -423,7 +423,8 @@ p {
   transform: scale(0.92);
 }
 
-.count-item.counted {
+.count-item.counted,
+.count-item.demo-counted {
   background: #fef3c7;
   border-color: var(--accent);
   transform: scale(0.94);

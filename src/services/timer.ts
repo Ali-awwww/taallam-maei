@@ -44,7 +44,26 @@ export class PlayTimer {
 
   recordSeconds(seconds: number): void {
     if (seconds <= 0) return;
-    this.store.addPlaySeconds(dateKey(this.now()), seconds);
+    // Konan: a lesson interval crossing midnight must be split across
+    // both days, not attributed whole to the new day. The counted
+    // interval ends now and starts `seconds` earlier; walk it day by
+    // day so each day gets exactly its own share.
+    const endMs = this.now().getTime();
+    let cursorMs = endMs - seconds * 1000;
+    while (cursorMs < endMs) {
+      const cursor = new Date(cursorMs);
+      const nextMidnight = new Date(
+        cursor.getFullYear(),
+        cursor.getMonth(),
+        cursor.getDate() + 1,
+      ).getTime();
+      const segmentEndMs = Math.min(endMs, nextMidnight);
+      const segmentSeconds = Math.round((segmentEndMs - cursorMs) / 1000);
+      if (segmentSeconds > 0) {
+        this.store.addPlaySeconds(dateKey(cursor), segmentSeconds);
+      }
+      cursorMs = segmentEndMs;
+    }
   }
 
   recordSession(minutes: number): void {

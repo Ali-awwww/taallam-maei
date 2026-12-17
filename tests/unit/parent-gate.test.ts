@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { hashPin, makeResetQuestion, ParentGate } from '../../src/services/parent-gate';
-import { ProgressStore } from '../../src/services/progress';
+import { ProgressStore, PROGRESS_KEY } from '../../src/services/progress';
 import { MemoryBackend } from '../../src/services/storage';
 
 describe('ParentGate (SC6)', () => {
@@ -102,5 +102,102 @@ describe('ParentGate (SC6)', () => {
     clocked.resetPin();
     expect(clocked.isLockedOut()).toBe(false);
     expect(clocked.needsSetup()).toBe(true);
+  });
+
+  // Konan defect at f8a9605: the counters/lockouts were in-memory only,
+  // so restarting the app reset both guards. Rebuilding the store and
+  // gate from the same backend simulates a restart.
+  it('PIN counter and lockout survive a restart; expired lockout frees the gate', async () => {
+    let nowMs = 1_000_000;
+    const backend = new MemoryBackend();
+    const restart = async (): Promise<{ store: ProgressStore; gate: ParentGate }> => {
+      const freshStore = new ProgressStore(backend);
+      await freshStore.ready;
+      return { store: freshStore, gate: new ParentGate(freshStore, () => nowMs) };
+    };
+
+    const first = await restart();
+    first.gate.setPin('2468');
+    for (let i = 0; i < 9; i++) expect(first.gate.verify('0000')).toBe(false);
+    await first.store.flush();
+
+    // Restart: the nine failures are still counted, one more locks.
+    const second = await restart();
+    expect(second.gate.isLockedOut()).toBe(false);
+    expect(second.gate.verify('0000')).toBe(false);
+    expect(second.gate.isLockedOut()).toBe(true);
+    await second.store.flush();
+
+    // Restart again: the lockout itself survived, right PIN refused.
+    const third = await restart();
+    expect(third.gate.isLockedOut()).toBe(true);
+    expect(third.gate.verify('2468')).toBe(false);
+
+    // After the minute the expired lockout does not imprison, and the
+    // legitimate success clears the counter for the next restart too.
+    nowMs += 60_000;
+    expect(third.gate.isLockedOut()).toBe(false);
+    expect(third.gate.verify('2468')).toBe(true);
+    for (let i = 0; i < 9; i++) expect(third.gate.verify('0000')).toBe(false);
+    expect(third.gate.isLockedOut()).toBe(false);
+    await third.store.flush();
+    const fourth = await restart();
+    expect(fourth.gate.verify('2468')).toBe(true);
+  });
+
+  it('recovery counter and lockout survive a restart; expired lockout frees recovery', async () => {
+    let nowMs = 1_000_000;
+    const backend = new MemoryBackend();
+    const restart = async (): Promise<{ store: ProgressStore; gate: ParentGate }> => {
+      const freshStore = new ProgressStore(backend);
+      await freshStore.ready;
+      return { store: freshStore, gate: new ParentGate(freshStore, () => nowMs) };
+    };
+    const q = makeResetQuestion(() => 0.5);
+
+    const first = await restart();
+    first.gate.setPin('2468');
+    expect(first.gate.checkReset(q, q.answer + 1)).toBe(false);
+    expect(first.gate.checkReset(q, q.answer + 1)).toBe(false);
+    await first.store.flush();
+
+    // Restart: only one recovery attempt remains, and it locks.
+    const second = await restart();
+    expect(second.gate.resetAttemptsLeft()).toBe(1);
+    expect(second.gate.checkReset(q, q.answer + 1)).toBe(false);
+    expect(second.gate.isResetLockedOut()).toBe(true);
+    await second.store.flush();
+
+    // Restart again: still locked, even the right answer is refused.
+    const third = await restart();
+    expect(third.gate.isResetLockedOut()).toBe(true);
+    expect(third.gate.checkReset(q, q.answer)).toBe(false);
+
+    nowMs += 60_000;
+    expect(third.gate.isResetLockedOut()).toBe(false);
+    expect(third.gate.checkReset(q, q.answer)).toBe(true);
+    expect(third.gate.resetAttemptsLeft()).toBe(3);
+  });
+
+  it('pre-v1.0.3 progress without lock fields loads intact and unlocked', async () => {
+    const backend = new MemoryBackend();
+    await backend.set(
+      PROGRESS_KEY,
+      JSON.stringify({
+        stars: { 'letter-alif': 123 },
+        timeLimitMinutes: 45,
+        ageGroup: '5-7',
+        pinHash: hashPin('2468'),
+        playSecondsByDate: {},
+      }),
+    );
+    const oldStore = new ProgressStore(backend);
+    await oldStore.ready;
+    const oldGate = new ParentGate(oldStore);
+    expect(oldStore.hasStar('letter-alif')).toBe(true);
+    expect(oldStore.getTimeLimit()).toBe(45);
+    expect(oldGate.isLockedOut()).toBe(false);
+    expect(oldGate.isResetLockedOut()).toBe(false);
+    expect(oldGate.verify('2468')).toBe(true);
   });
 });

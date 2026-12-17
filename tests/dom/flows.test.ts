@@ -315,7 +315,7 @@ describe('numbers flow (S3, SC3)', () => {
     expect(audio.played.filter((p) => p === 'audio/numbers/2-name.mp3')).toHaveLength(2);
   });
 
-  it('«عدّ معي» waits for each clip to end before the next, star only at the end', async () => {
+  it('«عدّ معي» waits for each clip to end before the next, and alone earns no star (Konan/SPEC S3)', async () => {
     const { ctx, audio, store } = makeCtx();
     const root = mount(renderNumbers(ctx, 3));
     bindNumbers(root, ctx, 3);
@@ -341,9 +341,16 @@ describe('numbers flow (S3, SC3)', () => {
     });
     expect(store.hasStar('number-3')).toBe(false);
     audio.endClip();
+    // Konan vs SPEC S3: «عدّ معي» is a demonstration — it alone earns
+    // no star. The star comes when the child taps every item.
     await vi.waitFor(() => {
-      expect(store.hasStar('number-3')).toBe(true);
+      expect(root.querySelector('#count-feedback')?.textContent).toContain('دورك');
     });
+    expect(store.hasStar('number-3')).toBe(false);
+    click(root, '[data-item="0"]');
+    click(root, '[data-item="1"]');
+    click(root, '[data-item="2"]');
+    expect(store.hasStar('number-3')).toBe(true);
     expect(root.textContent).toContain('أكملت العدّ');
   });
 

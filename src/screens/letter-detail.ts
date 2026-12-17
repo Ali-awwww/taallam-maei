@@ -86,14 +86,16 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
   // question. 5–7 reads the word.
   const young = ctx.store.getAgeGroup() === '3-5';
 
-  // QA-3: rapid taps are a 3-year-old's normal input. One round transition
-  // has exactly one pending timer: a correct tap schedules it, a later
-  // correct tap in the same window is a further round answer (the options
-  // on screen are still the round just answered), and when the game
-  // completes the star + panel are deferred until the transition settles
-  // instead of being awarded synchronously — so a triple-tap can never
-  // award the star instantly, and no stale redraw timer can ever erase
-  // the win panel. Taps after completion is pending are ignored.
+  // QA-3 (revised Konan 2026-12-17): rapid taps are a 3-year-old's normal
+  // input. One round transition has exactly one pending timer, and EVERY
+  // tap inside that 700ms window is ignored — correct or wrong. The
+  // target picture is the same in all three rounds, so counting a repeat
+  // correct tap as the next round's answer let a triple-tap complete the
+  // whole game and earn the star without rounds 2 and 3 ever being seen.
+  // The child answers each round only once it is actually on screen.
+  // When the game completes, the star + panel are deferred until the
+  // transition settles instead of being awarded synchronously, and taps
+  // after completion is pending are ignored.
   // Timer ids are DOM numbers here (window.setTimeout); the Node Timeout
   // overload must not leak in via the test types.
   let redrawTimer: number | null = null;
@@ -161,33 +163,29 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
     area.querySelectorAll<HTMLButtonElement>('[data-option]').forEach((btn) => {
       btn.addEventListener('click', () => {
         if (completionPending) return;
+        // A tap while the next round's redraw is on its way is a tap on
+        // the round just answered — ignore it, correct or wrong (see
+        // QA-3 above). This also keeps «try again» from flashing over
+        // the «correct!» feedback of the answered round.
+        if (redrawTimer !== null) return;
         const picked = btn.dataset.option ?? '';
-        // A wrong tap on a round whose redraw is already on its way is a
-        // tap on stale options — ignore it instead of flashing «try
-        // again» over the «correct!» feedback of the answered round.
-        if (redrawTimer !== null && picked !== item.id) return;
         const res = game.answer(picked);
         const feedback = area.querySelector<HTMLElement>('#game-feedback');
         if (!feedback) return;
         if (res.correct) {
           ctx.sfx.success();
           if (res.gameComplete) {
-            // Cancel the pending round redraw — it must never fire after
-            // the win panel and erase it. The star is awarded when the
-            // transition settles, not synchronously with the tap.
-            if (redrawTimer !== null) {
-              clearTimeout(redrawTimer);
-              redrawTimer = null;
-            }
+            // No round redraw can be pending here (taps during the
+            // transition window are ignored above), so nothing can fire
+            // after the win panel and erase it. The star is awarded when
+            // the transition settles, not synchronously with the tap.
             completionPending = true;
             completionEarned = true;
             redrawTimer = window.setTimeout(showCompletion, 700);
           } else {
             feedback.textContent = 'صحيح! 👏';
             feedback.className = 'feedback good';
-            if (redrawTimer === null) {
-              redrawTimer = window.setTimeout(drawRound, 700);
-            }
+            redrawTimer = window.setTimeout(drawRound, 700);
           }
         } else {
           feedback.textContent = 'حاول مرة أخرى 🙂';

@@ -2,7 +2,7 @@
 // with a hard multiplication question (spec §8 S7, Q5 decision).
 // The PIN is stored as a hash, never plain text. This is obfuscation against
 // a curious child reading stored data, not security against an attacker.
-import type { ProgressStore } from './progress';
+import type { ParentGateLockState, ProgressStore } from './progress';
 
 export function hashPin(pin: string): string {
   let h1 = 0xdeadbeef;
@@ -40,15 +40,14 @@ export class ParentGate {
   private static readonly MAX_WRONG_ATTEMPTS = 10;
   private static readonly LOCKOUT_MS = 60_000;
 
-  private failedAttempts = 0;
-  private lockedUntilMs = 0;
+  // The counters and lockout deadlines live in the durable progress
+  // store, not in this object: the gate is rebuilt on every launch, and
+  // in-memory state would reset both guards on restart (Konan defect).
   // Konan 2026-12-16: the recovery question must not accept unlimited
   // guesses on the same question (that bypassed the PIN lockout).
   // Three wrong answers lock recovery for a minute; the screen also
   // rotates to a fresh question after every wrong answer.
   private static readonly MAX_RESET_ATTEMPTS = 3;
-  private resetFailedAttempts = 0;
-  private resetLockedUntilMs = 0;
   // Session unlock: the parents route is reachable only after a PIN
   // verify/setup in this session — a direct #/parents hash must bounce
   // to the gate (Konan: «قسم الأهل بلا PIN»).
@@ -58,6 +57,14 @@ export class ParentGate {
     private readonly store: ProgressStore,
     private readonly now: () => number = Date.now,
   ) {}
+
+  private lockState(): ParentGateLockState {
+    return this.store.getParentGateLock();
+  }
+
+  private saveLockState(patch: Partial<ParentGateLockState>): void {
+    this.store.setParentGateLock({ ...this.lockState(), ...patch });
+  }
 
   needsSetup(): boolean {
     return this.store.getPinHash() === null;
@@ -71,15 +78,15 @@ export class ParentGate {
   setPin(pin: string): boolean {
     if (!/^\d{4}$/.test(pin) || ParentGate.isWeakPin(pin)) return false;
     this.store.setPinHash(hashPin(pin));
-    this.failedAttempts = 0;
-    this.lockedUntilMs = 0;
+    this.saveLockState({ failedAttempts: 0, lockedUntilMs: 0 });
     this.unlocked = true;
     return true;
   }
 
   /** True while the gate is locked out after too many wrong attempts. */
   isLockedOut(): boolean {
-    return this.now() < this.lockedUntilMs;
+    // An expired deadline never imprisons: it is only a timestamp.
+    return this.now() < this.lockState().lockedUntilMs;
   }
 
   verify(pin: string): boolean {
@@ -87,14 +94,18 @@ export class ParentGate {
     if (stored === null) return false;
     if (this.isLockedOut()) return false;
     if (hashPin(pin) === stored) {
-      this.failedAttempts = 0;
+      this.saveLockState({ failedAttempts: 0, lockedUntilMs: 0 });
       this.unlocked = true;
       return true;
     }
-    this.failedAttempts++;
-    if (this.failedAttempts >= ParentGate.MAX_WRONG_ATTEMPTS) {
-      this.lockedUntilMs = this.now() + ParentGate.LOCKOUT_MS;
-      this.failedAttempts = 0;
+    const failedAttempts = this.lockState().failedAttempts + 1;
+    if (failedAttempts >= ParentGate.MAX_WRONG_ATTEMPTS) {
+      this.saveLockState({
+        failedAttempts: 0,
+        lockedUntilMs: this.now() + ParentGate.LOCKOUT_MS,
+      });
+    } else {
+      this.saveLockState({ failedAttempts });
     }
     return false;
   }
@@ -110,24 +121,28 @@ export class ParentGate {
   }
 
   isResetLockedOut(): boolean {
-    return this.now() < this.resetLockedUntilMs;
+    return this.now() < this.lockState().resetLockedUntilMs;
   }
 
   resetAttemptsLeft(): number {
     if (this.isResetLockedOut()) return 0;
-    return ParentGate.MAX_RESET_ATTEMPTS - this.resetFailedAttempts;
+    return ParentGate.MAX_RESET_ATTEMPTS - this.lockState().resetFailedAttempts;
   }
 
   checkReset(question: ResetQuestion, answer: number): boolean {
     if (this.isResetLockedOut()) return false;
     if (Number(answer) === question.answer) {
-      this.resetFailedAttempts = 0;
+      this.saveLockState({ resetFailedAttempts: 0, resetLockedUntilMs: 0 });
       return true;
     }
-    this.resetFailedAttempts++;
-    if (this.resetFailedAttempts >= ParentGate.MAX_RESET_ATTEMPTS) {
-      this.resetLockedUntilMs = this.now() + ParentGate.LOCKOUT_MS;
-      this.resetFailedAttempts = 0;
+    const resetFailedAttempts = this.lockState().resetFailedAttempts + 1;
+    if (resetFailedAttempts >= ParentGate.MAX_RESET_ATTEMPTS) {
+      this.saveLockState({
+        resetFailedAttempts: 0,
+        resetLockedUntilMs: this.now() + ParentGate.LOCKOUT_MS,
+      });
+    } else {
+      this.saveLockState({ resetFailedAttempts });
     }
     return false;
   }
@@ -136,10 +151,12 @@ export class ParentGate {
   resetPin(): void {
     this.store.setPinHash(null);
     // Recovery by the parent also clears any lockout.
-    this.failedAttempts = 0;
-    this.lockedUntilMs = 0;
-    this.resetFailedAttempts = 0;
-    this.resetLockedUntilMs = 0;
+    this.saveLockState({
+      failedAttempts: 0,
+      lockedUntilMs: 0,
+      resetFailedAttempts: 0,
+      resetLockedUntilMs: 0,
+    });
     this.unlocked = false;
   }
 }

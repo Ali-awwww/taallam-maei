@@ -8,12 +8,26 @@ import type { KeyValueBackend } from './storage';
 
 export type AgeGroup = '3-5' | '5-7';
 
+/**
+ * Parents-gate brute-force guard state (QA-8). Persisted with the rest of
+ * the progress data: keeping the counters/lockouts in memory only meant
+ * restarting the app handed a child a fresh set of PIN guesses and
+ * recovery answers every launch (Konan defect at f8a9605).
+ */
+export interface ParentGateLockState {
+  failedAttempts: number;
+  lockedUntilMs: number;
+  resetFailedAttempts: number;
+  resetLockedUntilMs: number;
+}
+
 export interface ProgressData {
   stars: Record<string, number>;
   timeLimitMinutes: number | null;
   ageGroup: AgeGroup | null;
   pinHash: string | null;
   playSecondsByDate: Record<string, number>;
+  parentGate: ParentGateLockState;
 }
 
 export const PROGRESS_KEY = 'taallammaei-progress-v1';
@@ -25,6 +39,12 @@ export function defaultProgress(): ProgressData {
     ageGroup: null,
     pinHash: null,
     playSecondsByDate: {},
+    parentGate: {
+      failedAttempts: 0,
+      lockedUntilMs: 0,
+      resetFailedAttempts: 0,
+      resetLockedUntilMs: 0,
+    },
   };
 }
 
@@ -57,6 +77,23 @@ export function sanitizeProgress(parsed: unknown): ProgressData {
   if (p.ageGroup === '3-5' || p.ageGroup === '5-7') out.ageGroup = p.ageGroup;
   if (typeof p.pinHash === 'string' && /^[0-9a-f]{8,64}$/i.test(p.pinHash)) {
     out.pinHash = p.pinHash;
+  }
+  // Gate lock state: absent in pre-v1.0.3 data (defaults stand, old
+  // progress reads intact); a corrupt field falls back to 0 on its own
+  // instead of discarding the whole lock state or the progress.
+  if (p.parentGate && typeof p.parentGate === 'object' && !Array.isArray(p.parentGate)) {
+    const g = p.parentGate as Record<string, unknown>;
+    for (const field of [
+      'failedAttempts',
+      'lockedUntilMs',
+      'resetFailedAttempts',
+      'resetLockedUntilMs',
+    ] as const) {
+      const value = g[field];
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        out.parentGate[field] = Math.floor(value);
+      }
+    }
   }
   const seconds = sanitizeSecondsMap(p.playSecondsByDate);
   if (seconds) out.playSecondsByDate = seconds;
@@ -193,6 +230,15 @@ export class ProgressStore {
 
   setPinHash(hash: string | null): void {
     this.data.pinHash = hash;
+    this.save();
+  }
+
+  getParentGateLock(): ParentGateLockState {
+    return { ...this.data.parentGate };
+  }
+
+  setParentGateLock(state: ParentGateLockState): void {
+    this.data.parentGate = { ...state };
     this.save();
   }
 

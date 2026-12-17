@@ -281,8 +281,11 @@ describe('QA adversarial — rapid taps on the matching game', () => {
       expect(store.hasStar('letter-alif')).toBe(false);
       expect(store.totalStars()).toBe(0);
       vi.advanceTimersByTime(800);
-      expect(root.querySelector('.big-star')).not.toBeNull();
-      expect(root.querySelector('[data-action="game-next"]')).not.toBeNull();
+      // Konan 2026-12-17: only round 1 was answered — round 2 is on
+      // screen, no win panel, no star.
+      expect(root.textContent).toContain('الجولة 2 من 3');
+      expect(root.querySelector('.big-star')).toBeNull();
+      expect(store.hasStar('letter-alif')).toBe(false);
     } finally {
       vi.useRealTimers();
     }
@@ -300,6 +303,13 @@ describe('QA adversarial — rapid taps on the matching game', () => {
       correct.click();
       correct.click();
       correct.click();
+      vi.advanceTimersByTime(800);
+      // Konan 2026-12-17: the triple-tap answered round 1 only; finish
+      // rounds 2 and 3 for real, then the win panel must survive.
+      expect(root.querySelector('.big-star')).toBeNull();
+      click(root, '[data-option="alif"]');
+      vi.advanceTimersByTime(800);
+      click(root, '[data-option="alif"]');
       vi.advanceTimersByTime(800);
       expect(root.querySelector('.big-star')).not.toBeNull();
       expect(root.querySelector('[data-action="game-next"]')).not.toBeNull();
@@ -377,13 +387,17 @@ describe('QA adversarial — parents gate', () => {
     click(root, '[data-key="ok"]');
   }
 
-  it('Q7: a 5- or 6-digit entry is rejected at setup with the 4-digit message', () => {
-    const { ctx } = makeCtx();
+  it('Q7: the pad caps entry at 4 digits (Konan) — extra digits are never taken', () => {
+    const { ctx, router } = makeCtx();
     const root = mount(renderParentsGate(ctx));
     bindParentsGate(root, ctx);
-    enterPin(root, '12345');
-    expect(root.textContent).toContain('الرمز يجب أن يكون ٤ أرقام');
-    expect(ctx.gate.needsSetup()).toBe(true);
+    for (const ch of '123456') click(root, `[data-key="${ch}"]`);
+    expect(root.querySelector('#pin-display')?.textContent).toBe('••••');
+    click(root, '[data-key="ok"]');
+    // Setup took exactly the first four digits as the PIN.
+    expect(ctx.gate.needsSetup()).toBe(false);
+    expect(ctx.gate.verify('1234')).toBe(true);
+    expect(router.navigated).toEqual(['parents']);
   });
 
   it('Q8: five wrong PINs in a row keep the gate closed (no bypass, no lockout crash)', () => {
