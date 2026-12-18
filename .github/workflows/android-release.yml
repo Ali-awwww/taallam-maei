@@ -158,12 +158,6 @@ jobs:
           echo "SHA-256 fingerprint matches the keystore: $CERT_FMT"
           echo "sha256=$CERT_FMT" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v5
-        with:
-          name: taallam-maei-v1.0.4-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
 
       - name: Create GitHub release v1.0.4 + delta from 1.0.1 (if missing)
         if: ${{ (github.event_name == 'push' || inputs.create_release) && steps.verify.outputs.sha256 != '' }}
