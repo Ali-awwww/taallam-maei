@@ -14,6 +14,9 @@ export class Router {
   private routes = new Map<string, RouteHandler>();
   private currentRoute = '';
   private enteredAt = 0;
+  // Sub-second lesson time carried between records (Konan): hopping
+  // between lesson screens in <1s steps used to record nothing at all.
+  private remainderMs = 0;
   private watchId: ReturnType<typeof setInterval> | null = null;
   private hidden = false;
 
@@ -129,12 +132,15 @@ export class Router {
   private recordLessonTime(): void {
     if (this.hidden) return;
     if (!this.currentRoute || !this.isLessonRoute(this.currentRoute)) return;
-    const elapsedMs = Date.now() - this.enteredAt;
+    const elapsedMs = this.remainderMs + (Date.now() - this.enteredAt);
     // The watch records every 15s, so a foreground gap is ~15s. Cap one
     // record at 30s: a throttled/backgrounded WebView that never fired
     // visibilitychange can no longer dump hours into today's counter.
     const seconds = Math.min(30, Math.floor(elapsedMs / 1000));
     if (seconds > 0) this.timer.recordSeconds(seconds);
+    // Keep the sub-second remainder for the next record instead of
+    // throwing it away; a capped record drops the excess with it.
+    this.remainderMs = seconds >= 30 ? 0 : elapsedMs - seconds * 1000;
     this.enteredAt = Date.now();
   }
 }

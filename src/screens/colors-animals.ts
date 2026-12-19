@@ -13,7 +13,9 @@ export function renderColorsAnimals(ctx: AppContext, tab: ColorsTab = 'colors'):
   const young = ctx.store.getAgeGroup() === '3-5';
   const label = (name: string): string => (young ? '' : `<span class="label">${name}</span>`);
   const colorsHtml = COLORS.map(
-    (c) => `<button class="big-card" data-audio="${c.audio}" data-name="${c.name}"><span class="color-swatch swatch-${c.id}"></span>${label(c.name)}</button>`,
+    // Konan: for 3-5 the written label is hidden, so the card needs an
+    // aria-label or a screen reader announces only «زر».
+    (c) => `<button class="big-card" data-audio="${c.audio}" data-name="${c.name}" aria-label="${c.name}"><span class="color-swatch swatch-${c.id}"></span>${label(c.name)}</button>`,
   ).join('');
   const animalsHtml = ANIMALS.map(
     (a) => `<button class="big-card" data-audio="${a.audio}" data-name="${a.name}"><img class="picture animal-img" src="${a.image}" alt="${a.name}" />${label(a.name)}</button>`,

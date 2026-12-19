@@ -8,7 +8,7 @@ import { SURAHS, SURAH_SOURCE_NOTE } from '../content/surahs';
 import type { SurahItem } from '../content/types';
 import { SurahPlayer } from '../game/surah-player';
 import type { AppContext } from '../components/ui';
-import { backButtonHtml, bindBack, starBarHtml } from '../components/ui';
+import { backButtonHtml, bindBack, refreshStarBar, starBarHtml } from '../components/ui';
 
 export function renderSurahPlayer(ctx: AppContext, surah: SurahItem, player: SurahPlayer): string {
   const ayah = player.currentAyah();
@@ -30,8 +30,8 @@ export function renderSurahPlayer(ctx: AppContext, surah: SurahItem, player: Sur
       <button class="btn" data-action="replay">↻ أعد الآية</button>
       <button class="btn ${player.isAutoplay() ? 'active' : ''}" data-action="autoplay">${player.isAutoplay() ? '⏸ إيقاف التشغيل التلقائي' : '▶ تشغيل تلقائي'}</button>
       <div class="row-flex">
-        <button class="btn" data-action="prev">الآية السابقة</button>
-        <button class="btn" data-action="next">الآية التالية</button>
+        <button class="btn" data-action="prev" ${player.currentIndex() === 0 ? 'disabled' : ''}>الآية السابقة</button>
+        <button class="btn" data-action="next" ${player.currentIndex() >= surah.ayahs.length - 1 ? 'disabled' : ''}>الآية التالية</button>
       </div>
     </div>
     <div class="feedback" id="surah-feedback"></div>
@@ -70,8 +70,16 @@ export function bindSurahPlayer(
 
   const markHeardAndMaybeComplete = (): void => {
     player.markHeard(player.currentIndex());
+    // Konan 2026-12-19: dots were drawn once at render, so without
+    // autoplay the finished ayah's dot stayed not-done until the child
+    // left and returned. Repaint every dot from the player state now.
+    root.querySelectorAll<HTMLElement>('.progress-dots .dot').forEach((dot, i) => {
+      dot.classList.toggle('done', player.isHeard(i));
+      dot.classList.toggle('now', i === player.currentIndex());
+    });
     if (!player.isComplete()) return;
     const newly = ctx.store.completeLesson(`surah-${surah.number}`);
+    refreshStarBar(root, ctx.store);
     ctx.sfx.success();
     const area = root.querySelector<HTMLElement>('#surah-complete');
     if (area) {
@@ -102,7 +110,10 @@ export function bindSurahPlayer(
     setPlayLabel();
     // Heard ONLY on a finished play-through (F6) — never on navigation.
     markHeardAndMaybeComplete();
-    if (player.isAutoplay() && !player.isComplete() && player.next()) {
+    // Konan: advance whenever a next ayah exists — gating on
+    // !isComplete() stopped autoplay for a child re-listening to a
+    // surah already heard in full, or completed out of order.
+    if (player.isAutoplay() && player.next()) {
       ctx.router.navigate(`surah/${surah.number}/${player.currentIndex() + 1}`);
     }
   };

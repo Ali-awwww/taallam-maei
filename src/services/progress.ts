@@ -70,7 +70,10 @@ export function sanitizeProgress(parsed: unknown): ProgressData {
   else if (
     typeof p.timeLimitMinutes === 'number' &&
     Number.isFinite(p.timeLimitMinutes) &&
-    p.timeLimitMinutes > 0
+    // Konan: 0.5 floored to a 0 limit locked lessons forever (even
+    // unlockByParent could not open 0>=0). A limit that does not stay
+    // positive after flooring falls back to the default.
+    Math.floor(p.timeLimitMinutes) >= 1
   ) {
     out.timeLimitMinutes = Math.floor(p.timeLimitMinutes);
   }

@@ -1,6 +1,6 @@
 // S6 — Stars (spec §8 S6).
 import type { AppContext } from '../components/ui';
-import { backButtonHtml, bindBack, starBarHtml } from '../components/ui';
+import { backButtonHtml, bindBack, starBarHtml, starWord } from '../components/ui';
 
 const SECTIONS: Array<{ prefix: string; label: string; total: number; go: string }> = [
   { prefix: 'letter-', label: 'الحروف', total: 28, go: 'letters' },
@@ -14,7 +14,7 @@ export function renderStars(ctx: AppContext): string {
     const n = ctx.store.starsFor(s.prefix);
     return `<button class="big-card" data-go="${s.go}">
       <span class="label">${s.label}</span>
-      <span class="sub">${n} / ${s.total} ${n === 1 ? 'نجمة' : 'نجوم'}</span>
+      <span class="sub">${n} / ${s.total} ${starWord(n)}</span>
       <span class="mini-star">${n > 0 ? '★'.repeat(Math.min(n, 5)) : '☆'}</span>
     </button>`;
   }).join('');

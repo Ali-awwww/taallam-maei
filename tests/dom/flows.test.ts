@@ -155,7 +155,7 @@ describe('home flow (S0)', () => {
   it('shows the 0-star empty state with a nudge to start', () => {
     const { ctx } = makeCtx();
     const root = mount(renderHome(ctx));
-    expect(root.textContent).toContain('0 نجوم');
+    expect(root.textContent).toContain('0 نجمة');
     expect(root.textContent).toContain('ابدأ أول درس');
   });
 });

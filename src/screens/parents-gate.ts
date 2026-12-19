@@ -64,6 +64,14 @@ export function bindParentsGate(root: HTMLElement, ctx: AppContext, mode: GateMo
       if (key === 'clear') {
         entry = '';
       } else if (key === 'ok') {
+        // Konan: ✓ with an empty/short entry is not a wrong attempt —
+        // it must not feed the lockout counters (empty reset answer
+        // used to become Number('')=0 and count as wrong).
+        if (question ? entry === '' : entry.length < 4) {
+          if (error) error.textContent = 'أكمل الأرقام';
+          draw();
+          return;
+        }
         if (question) {
           const answer = Number(entry);
           if (ctx.gate.checkReset(question, answer)) {

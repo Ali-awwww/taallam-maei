@@ -4,7 +4,7 @@
 import { NUMBERS } from '../content/numbers';
 import { CountingSession } from '../game/counting';
 import type { AppContext } from '../components/ui';
-import { backButtonHtml, bindBack, starBarHtml } from '../components/ui';
+import { backButtonHtml, bindBack, refreshStarBar, starBarHtml } from '../components/ui';
 
 export function renderNumbers(ctx: AppContext, selected = 1): string {
   const item = NUMBERS[selected - 1];
@@ -55,6 +55,11 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
   // Leaving the screen also cancels it: navigation calls audio.stop(),
   // which settles the loop's playToEnd() wait with 'stopped'.
   let countSeq = 0;
+  // Token of the demo that currently owns the demo-counted highlights.
+  // Interruption bumps countSeq but not this, so the interrupted loop
+  // still clears its own highlight (Konan: it stayed stuck); only a
+  // newer demo replaces the owner and keeps its highlights.
+  let demoOwner = 0;
 
   const drawItems = (): void => {
     const item = NUMBERS[current - 1];
@@ -100,6 +105,11 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
 
   const completeLesson = (): void => {
     const newly = ctx.store.completeLesson(`number-${current}`);
+    // Konan 2026-12-19: star bar + title star update at once, no
+    // leaving-and-returning needed to see the new total.
+    refreshStarBar(root, ctx.store);
+    const title = root.querySelector<HTMLElement>('h2');
+    if (title && !title.textContent?.includes('⭐')) title.textContent = `${title.textContent} ⭐`;
     ctx.sfx.success();
     const feedback = root.querySelector<HTMLElement>('#count-feedback');
     if (feedback) {
@@ -133,10 +143,16 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
   // Play one number's name audio (shared by the pending row-tap, the
   // same-number direct play, and the "listen to the name" button).
   async function playNameAudio(n: number): Promise<void> {
+    // Konan: capture the feedback line first; a missing clip must not
+    // erase a completion/count message that appeared (or was already
+    // there) — same guard as the item-tap path.
+    const before = root.querySelector<HTMLElement>('#count-feedback')?.textContent ?? '';
     const result = await ctx.audio.play(NUMBERS[n - 1].audioName);
     if (result === 'missing') {
       const feedback = root.querySelector<HTMLElement>('#count-feedback');
-      if (feedback) feedback.textContent = 'الصوت غير متوفر';
+      if (feedback && feedback.textContent === before && !before.includes('أكملت العدّ')) {
+        feedback.textContent = 'الصوت غير متوفر';
+      }
     }
   }
 
@@ -172,6 +188,7 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
     // clears its highlights, leaving the child's own counted items as
     // they were.
     const mine = ++countSeq;
+    demoOwner = mine;
     void (async () => {
       const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-item]')];
       const feedback = root.querySelector<HTMLElement>('#count-feedback');
@@ -186,9 +203,8 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
         }
         const result = await ctx.audio.playToEnd(NUMBERS[i].audioName);
         if (mine !== countSeq || result === 'stopped') {
-          // A newer demo owns the highlights now; only clear our own
-          // when nothing newer replaced us.
-          if (mine === countSeq) clearDemo();
+          // Clear our highlight unless a newer demo owns it now.
+          if (demoOwner === mine) clearDemo();
           return;
         }
         if (result === 'missing' || result === 'error') {
@@ -198,7 +214,10 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
           audioMissing = true;
           if (feedback) feedback.textContent = `${i + 1} (الصوت غير متوفر)`;
           await new Promise((resolve) => setTimeout(resolve, 700));
-          if (mine !== countSeq) return;
+          if (mine !== countSeq) {
+            if (demoOwner === mine) clearDemo();
+            return;
+          }
         }
       }
       if (mine !== countSeq) return;

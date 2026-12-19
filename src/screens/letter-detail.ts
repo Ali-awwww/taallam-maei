@@ -4,7 +4,7 @@ import { LETTERS } from '../content/letters';
 import type { LetterItem } from '../content/types';
 import { MatchingGame } from '../game/matching';
 import type { AppContext } from '../components/ui';
-import { backButtonHtml, bindBack, bindPlayButton, starBarHtml } from '../components/ui';
+import { backButtonHtml, bindBack, bindPlayButton, refreshStarBar, starBarHtml } from '../components/ui';
 
 export function renderLetterDetail(ctx: AppContext, item: LetterItem): string {
   const done = ctx.store.hasStar(`letter-${item.id}`);
@@ -23,7 +23,7 @@ export function renderLetterDetail(ctx: AppContext, item: LetterItem): string {
       <button class="btn" data-action="start-game">🎮 العب لعبة المطابقة</button>
     </div>
     <div id="game-area">${done ? '<p class="hint">⭐ أكملت هذا الدرس من قبل — العب مجدداً لتثبيته!</p>' : ''}</div>
-    <div class="mt-16 next-letter-wrap"><button class="btn" data-action="next-letter">الحرف التالي ←</button></div>
+    <div class="mt-16 next-letter-wrap"><button class="btn" data-action="next-letter">${nextLetterId(item.id) ? 'الحرف التالي ←' : 'عودة إلى الحروف ←'}</button></div>
     <div class="footer-space"></div>
   `;
 }
@@ -127,6 +127,7 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
   const showCompletion = (): void => {
     redrawTimer = null;
     const newly = awardStar();
+    refreshStarBar(root, ctx.store);
     // Defence in depth (Konan 2026-12-16): if this game's area is no
     // longer on screen, the panel and the button-hiding below belong
     // to a screen the child already left — never touch the live root.
@@ -139,7 +140,7 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
       <div class="big-star">⭐</div>
       <h2>أحسنت! أكملت الدرس</h2>
       <p class="hint">${newly ? 'نجمة جديدة في رصيدك!' : 'نجمة هذا الدرس في رصيدك'}</p>
-      <button class="btn primary" data-action="game-next">الحرف التالي ←</button>
+      <button class="btn primary" data-action="game-next">${nextLetterId(item.id) ? 'الحرف التالي ←' : 'عودة إلى الحروف ←'}</button>
     `;
     area.querySelector('[data-action="game-next"]')?.addEventListener('click', () => {
       ctx.sfx.click();
