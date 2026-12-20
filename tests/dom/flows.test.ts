@@ -650,7 +650,9 @@ describe('timer lock at the router (SC7)', () => {
   it('a locked timer blocks lesson routes but not home', () => {
     const store = new ProgressStore(new MemoryBackend());
     store.setTimeLimit(30);
-    const timer = new PlayTimer(store);
+    // Fixed noon: recordSession splits across midnight, so a real clock
+    // in the first 30 minutes of the day would not reach the limit.
+    const timer = new PlayTimer(store, () => new Date(2026, 0, 15, 12, 0, 0));
     timer.recordSession(30);
     expect(timer.isLocked()).toBe(true);
     let lockedCalls = 0;
