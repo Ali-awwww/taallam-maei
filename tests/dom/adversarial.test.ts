@@ -469,13 +469,16 @@ describe('QA timer — 15-minute limit + reopen mid-session', () => {
     const backend = new MemoryBackend();
     const store = new ProgressStore(backend);
     store.setTimeLimit(15);
-    const timer = new PlayTimer(store);
+    // Fixed noon: recordSeconds splits across midnight, so a real clock
+    // in the first 15 minutes of the day would lose part of the session.
+    const noon = () => new Date(2026, 0, 15, 12, 0, 0);
+    const timer = new PlayTimer(store, noon);
     timer.recordSeconds(14 * 60 + 30);
     expect(timer.isLocked()).toBe(false);
     await store.flush();
     const reopened = new ProgressStore(backend);
     await reopened.ready;
-    const reopenedTimer = new PlayTimer(reopened);
+    const reopenedTimer = new PlayTimer(reopened, noon);
     expect(reopenedTimer.secondsPlayedToday()).toBe(870);
     expect(reopenedTimer.isLocked()).toBe(false);
     reopenedTimer.recordSeconds(30);
