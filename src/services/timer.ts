@@ -49,7 +49,11 @@ export class PlayTimer {
     // interval ends now and starts `seconds` earlier; walk it day by
     // day so each day gets exactly its own share.
     const endMs = this.now().getTime();
-    let cursorMs = endMs - seconds * 1000;
+    const startMs = endMs - seconds * 1000;
+    let cursorMs = startMs;
+    // توزيع الثواني الصحيحة بتراكم أرضي (كونان 2026-12-21):
+    // تقريب كل مقطع وحده كان يحسب ثانية 00:00:00.500 ثانيتين.
+    let allocated = 0;
     while (cursorMs < endMs) {
       const cursor = new Date(cursorMs);
       const nextMidnight = new Date(
@@ -58,7 +62,9 @@ export class PlayTimer {
         cursor.getDate() + 1,
       ).getTime();
       const segmentEndMs = Math.min(endMs, nextMidnight);
-      const segmentSeconds = Math.round((segmentEndMs - cursorMs) / 1000);
+      const cumulative = Math.floor((segmentEndMs - startMs) / 1000);
+      const segmentSeconds = cumulative - allocated;
+      allocated = cumulative;
       if (segmentSeconds > 0) {
         this.store.addPlaySeconds(dateKey(cursor), segmentSeconds);
       }

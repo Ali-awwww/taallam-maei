@@ -8,6 +8,8 @@ import { backButtonHtml, bindBack, starBarHtml } from '../components/ui';
 export type GateMode = 'pin' | 'reset' | 'set-new';
 
 export function renderParentsGate(ctx: AppContext, mode: GateMode = 'pin'): string {
+  // set-new بلا إذن استرجاع ولا غياب رمز = شاشة إدخال عادية.
+  if (mode === 'set-new' && !ctx.gate.needsSetup() && !ctx.gate.isResetAuthorized()) mode = 'pin';
   const setup = ctx.gate.needsSetup() || mode === 'set-new';
   const title = mode === 'set-new' ? 'اختر رمزاً جديداً' : setup ? 'إعداد قسم الأهل' : 'قسم الأهل';
   const hint =
@@ -40,6 +42,7 @@ function renderResetArea(): string {
 }
 
 export function bindParentsGate(root: HTMLElement, ctx: AppContext, mode: GateMode = 'pin'): void {
+  if (mode === 'set-new' && !ctx.gate.needsSetup() && !ctx.gate.isResetAuthorized()) mode = 'pin';
   bindBack(root, ctx.router);
   let entry = '';
   let question: ResetQuestion | null = null;
@@ -75,9 +78,9 @@ export function bindParentsGate(root: HTMLElement, ctx: AppContext, mode: GateMo
         if (question) {
           const answer = Number(entry);
           if (ctx.gate.checkReset(question, answer)) {
-            // Correct answer: clear the forgotten PIN, then show the
-            // set-a-new-PIN state (F2). The old PIN must not survive.
-            ctx.gate.resetPin();
+            // Correct answer authorizes setting a new PIN in this
+            // session only (Konan 2026-12-20): the old PIN is NOT
+            // cleared yet, so leaving/restarting cannot open setup.
             rerender('set-new');
             return;
           }

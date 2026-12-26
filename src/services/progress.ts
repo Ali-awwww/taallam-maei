@@ -94,7 +94,12 @@ export function sanitizeProgress(parsed: unknown): ProgressData {
     ] as const) {
       const value = g[field];
       if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-        out.parentGate[field] = Math.floor(value);
+        // موعد قفل بلا سقف (كونان 2026-12-20): القفل الشرعي دقيقة
+        // واحدة، فتصحيح ساعة/فساد قيمة لا يقفل قسم الأهل سنوات.
+        const isDeadline = field === 'lockedUntilMs' || field === 'resetLockedUntilMs';
+        out.parentGate[field] = isDeadline
+          ? Math.min(Math.floor(value), Date.now() + 60_000)
+          : Math.floor(value);
       }
     }
   }

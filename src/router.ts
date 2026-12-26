@@ -102,9 +102,17 @@ export class Router {
     if (hidden) {
       this.recordLessonTime();
       this.hidden = true;
+      // تجاوز الحد أثناء الإخفاء يقفل فوراً (كونان 2026-12-20)،
+      // لا عند tick التالية بعد العودة بما يصل 15 ثانية إضافية.
+      if (this.currentRoute && this.isLessonRoute(this.currentRoute) && this.timer.isLocked()) {
+        this.onLocked();
+      }
     } else {
       this.hidden = false;
       this.enteredAt = Date.now();
+      if (this.currentRoute && this.isLessonRoute(this.currentRoute) && this.timer.isLocked()) {
+        this.onLocked();
+      }
     }
   }
 

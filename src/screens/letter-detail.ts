@@ -112,6 +112,10 @@ function startGame(root: HTMLElement, ctx: AppContext, item: LetterItem): void {
     if (!starAwarded) {
       starAwarded = true;
       starNewly = ctx.store.completeLesson(`letter-${item.id}`);
+      // الشريط يتحدث لحظة المنح (كونان 2026-12-20): إعادة البدء
+      // داخل 700ms كانت تمنح النجمة ويبقى العدد المعروض قديماً
+      // لأن التحديث كان في showCompletion الملغاة فقط.
+      refreshStarBar(root, ctx.store);
     }
     return starNewly;
   };

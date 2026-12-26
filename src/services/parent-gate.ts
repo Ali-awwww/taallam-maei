@@ -32,6 +32,11 @@ export function makeResetQuestion(random: () => number = Math.random): ResetQues
 }
 
 export class ParentGate {
+  // إذن استرجاع في الذاكرة فقط (كونان 2026-12-20): إجابة صحيحة
+  // لا تمسح الرمز القديم فوراً، وإلا فتح الخروج/إعادة التشغيل
+  // شاشة الإعداد لأي شخص تالٍ ومنه الطفل. يُمسح القديم لحظة
+  // حفظ الجديد فقط، والإذن يموت مع lock()/حفظ الجديد.
+  private resetAuthorized = false;
   // QA-8: brute-force guard. Ten consecutive wrong attempts lock the gate
   // for one minute. The limit sits above five on purpose: QA's Q8 pins
   // that five wrong attempts followed by the right PIN still opens the
@@ -77,6 +82,9 @@ export class ParentGate {
 
   setPin(pin: string): boolean {
     if (!/^\d{4}$/.test(pin) || ParentGate.isWeakPin(pin)) return false;
+    // فوق رمز قائم: بإذن استرجاع فقط، لا بمجرد فتح شاشة الإعداد.
+    if (this.store.getPinHash() !== null && !this.resetAuthorized) return false;
+    this.resetAuthorized = false;
     this.store.setPinHash(hashPin(pin));
     this.saveLockState({ failedAttempts: 0, lockedUntilMs: 0 });
     this.unlocked = true;
@@ -118,6 +126,12 @@ export class ParentGate {
   /** Leaving the parents section re-locks it (direct hash then bounces). */
   lock(): void {
     this.unlocked = false;
+    this.resetAuthorized = false;
+  }
+
+  /** True only in the session where the reset answer was correct. */
+  isResetAuthorized(): boolean {
+    return this.resetAuthorized;
   }
 
   isResetLockedOut(): boolean {
@@ -133,6 +147,7 @@ export class ParentGate {
     if (this.isResetLockedOut()) return false;
     if (Number(answer) === question.answer) {
       this.saveLockState({ resetFailedAttempts: 0, resetLockedUntilMs: 0 });
+      this.resetAuthorized = true;
       return true;
     }
     const resetFailedAttempts = this.lockState().resetFailedAttempts + 1;

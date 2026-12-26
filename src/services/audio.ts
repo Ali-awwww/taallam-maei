@@ -81,7 +81,18 @@ export class AudioEngine {
           typeof duration === 'number' && Number.isFinite(duration) && duration > 0
             ? duration * 1000 + 750
             : 20000;
-        timer = setTimeout(() => finish('ok'), ms);
+        timer = setTimeout(() => {
+          // انتهاء المهلة يوقف العنصر صراحة (كونان 2026-12-21):
+          // وإلا بقي يُسمَع يتيماً لا يوقفه stop() ولا المقطع التالي
+          // وأطلق onEnded في غير وقته عند انتهائه لاحقاً.
+          try {
+            el.pause();
+          } catch {
+            // تجاهل.
+          }
+          el.onended = null;
+          finish('ok');
+        }, ms);
       };
       el.onended = () => {
         this.onEnded?.();

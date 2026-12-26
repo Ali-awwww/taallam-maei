@@ -510,7 +510,7 @@ describe('parents gate (SC6)', () => {
     expect(router.navigated).toEqual(['parents']);
   });
 
-  it('forgotten PIN: correct answer clears the old PIN, a new PIN opens the gate (F2)', () => {
+  it('forgotten PIN: correct answer authorizes a new PIN, old PIN stands until it is set (F2, Konan 2026-12-20)', () => {
     const { ctx, router, store } = makeCtx();
     ctx.gate.setPin('2468');
     const root = mount(renderParentsGate(ctx));
@@ -522,9 +522,10 @@ describe('parents gate (SC6)', () => {
     const answer = String(Number(m![1]) * Number(m![2]));
     for (const ch of answer) click(root, `[data-key="${ch}"]`);
     click(root, '[data-key="ok"]');
-    // The old PIN is gone and the gate is in set-a-new-PIN state.
-    expect(ctx.gate.needsSetup()).toBe(true);
-    expect(store.getPinHash()).toBeNull();
+    // The old PIN still stands (leaving now cannot open setup);
+    // the gate is in set-a-new-PIN state for this session only.
+    expect(ctx.gate.needsSetup()).toBe(false);
+    expect(store.getPinHash()).not.toBeNull();
     expect(root.textContent).toContain('اختر رمزاً جديداً');
     enterPin(root, '1357');
     expect(ctx.gate.verify('1357')).toBe(true);

@@ -192,6 +192,17 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
     void (async () => {
       const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-item]')];
       const feedback = root.querySelector<HTMLElement>('#count-feedback');
+      // رسالة الإكمال تُحفظ وتُستعاد بعد العرض/مقاطعته (كونان
+      // 2026-12-21): العرض بعد الإكمال كان يمحوها نهائياً.
+      const savedFeedback = session.isComplete() && feedback
+        ? { text: feedback.textContent ?? '', className: feedback.className }
+        : null;
+      const restoreFeedback = (): void => {
+        if (savedFeedback && feedback) {
+          feedback.textContent = savedFeedback.text;
+          feedback.className = savedFeedback.className;
+        }
+      };
       const clearDemo = (): void => buttons.forEach((b) => b.classList.remove('demo-counted'));
       clearDemo();
       let audioMissing = false;
@@ -205,6 +216,7 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
         if (mine !== countSeq || result === 'stopped') {
           // Clear our highlight unless a newer demo owns it now.
           if (demoOwner === mine) clearDemo();
+          restoreFeedback();
           return;
         }
         if (result === 'missing' || result === 'error') {
@@ -216,12 +228,14 @@ export function bindNumbers(root: HTMLElement, ctx: AppContext, selected = 1): v
           await new Promise((resolve) => setTimeout(resolve, 700));
           if (mine !== countSeq) {
             if (demoOwner === mine) clearDemo();
+            restoreFeedback();
             return;
           }
         }
       }
       if (mine !== countSeq) return;
       clearDemo();
+      restoreFeedback();
       // Hand over to the child: one clear next step, no star yet.
       if (feedback && !session.isComplete()) {
         feedback.textContent = 'الآن دورك — المس كل صورة لتعدّها بنفسك';
